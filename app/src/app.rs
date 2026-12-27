@@ -304,7 +304,7 @@ impl Application for CadStudio {
         let settings = app.settings.load();
         let engine = settings.agent_kind();
         let locate = Task::future(locate_installed(settings.clone(), engine))
-            .map(|found| Action::App(found));
+            .map(Action::App);
         let sigterm = Task::stream(sigterm_stream()).map(Action::App);
         // the startup python check: its terminal folds into the sheet
         // state (a missing/failed venv presents the sheet once first-run
