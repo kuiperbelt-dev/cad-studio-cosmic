@@ -186,6 +186,8 @@ pub enum Message {
     CloseDismissed,
     /// The startup/verify locate finished (`true` = a working executable).
     AgentLocated(bool),
+    /// The chosen program is not installed and this one is.
+    AgentSwitched(AgentKind),
     /// The parent-folder portal answered for the new-project sheet.
     ParentFolderChosen(Result<Vec<PathBuf>, String>),
     /// The open-existing portal answered.
@@ -301,11 +303,8 @@ impl Application for CadStudio {
         // locate the agent off the UI thread; a miss presents the sheet
         let settings = app.settings.load();
         let engine = settings.agent_kind();
-        let locate = Task::future(locate_agent(
-            engine,
-            settings.agent_path(engine).map(str::to_string),
-        ))
-        .map(|found| Action::App(Message::AgentLocated(found)));
+        let locate = Task::future(locate_installed(settings.clone(), engine))
+            .map(|found| Action::App(found));
         let sigterm = Task::stream(sigterm_stream()).map(Action::App);
         // the startup python check: its terminal folds into the sheet
         // state (a missing/failed venv presents the sheet once first-run
@@ -465,6 +464,18 @@ impl Application for CadStudio {
                     // `locator.state == .missing`, not on a Verify)
                     self.present_agent_missing(true)
                 }
+            }
+            Message::AgentSwitched(kind) => {
+                let engine = if kind == AgentKind::Codex {
+                    "codex"
+                } else {
+                    "claude"
+                };
+                let _ = self
+                    .settings
+                    .update(|settings| settings.agent_engine = engine.into());
+                self.push_settings_to_windows();
+                Task::none()
             }
             Message::ParentFolderChosen(Ok(parents)) => {
                 let Some(sheet) = self.welcome.creating.as_mut() else {
@@ -1022,6 +1033,10 @@ impl CadStudio {
             }
             sheets::AgentMessage::OpenTerminal => {
                 launch_terminal();
+            }
+            sheets::AgentMessage::OtherProgram => {
+                self.agent_missing = None;
+                return self.open_settings(settings::Tab::Agent);
             }
             sheets::AgentMessage::Verify => {
                 // persist the custom path first — locate consults it
@@ -2206,6 +2221,24 @@ async fn locate_agent(kind: AgentKind, custom_path: Option<String>) -> bool {
     kind == AgentKind::Acp || locate_agent_path(kind, custom_path).await.is_some()
 }
 
+/// The startup look for an AI program: the chosen one, else the other of the
+/// two the app knows.
+async fn locate_installed(settings: engine::settings::Settings, chosen: AgentKind) -> Message {
+    let path = |kind| settings.agent_path(kind).map(str::to_string);
+    if locate_agent(chosen, path(chosen)).await {
+        return Message::AgentLocated(true);
+    }
+    let other = match chosen {
+        AgentKind::Codex => AgentKind::Claude,
+        _ => AgentKind::Codex,
+    };
+    if locate_agent(other, path(other)).await {
+        Message::AgentSwitched(other)
+    } else {
+        Message::AgentLocated(false)
+    }
+}
+
 /// Whether the settings' ACP agent can start: its command with the program
 /// resolved, or the plain sentence that says why not.
 async fn check_acp(settings: engine::settings::Settings) -> Result<locator::AgentPath, String> {
@@ -3323,6 +3356,29 @@ mod shell_behavior {
 
         let _ = f.app.update(Message::CloseWindow(ids[1]));
         assert_eq!(f.app.close_asked, None, "an idle one just closes");
+    }
+
+    /// Only the named program being there is enough: the app switches to it.
+    #[tokio::test]
+    async fn the_other_program_is_used_when_the_chosen_one_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let codex = dir.path().join("codex");
+        std::fs::write(&codex, "#!/bin/sh\necho codex-cli 1.0.0\n").unwrap();
+        std::fs::set_permissions(
+            &codex,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let settings = engine::settings::Settings {
+            codex_path: Some(codex.display().to_string()),
+            claude_path: Some(dir.path().join("none").display().to_string()),
+            ..Default::default()
+        };
+        let found = locate_installed(settings, AgentKind::Claude).await;
+        assert!(
+            matches!(found, Message::AgentSwitched(AgentKind::Codex)),
+            "{found:?}"
+        );
     }
 
     #[tokio::test]

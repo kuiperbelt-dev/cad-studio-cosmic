@@ -9,6 +9,7 @@
 - A conversation that cannot be read is kept as a file and no longer written over.
 - Going back to a version changes the part and leaves the conversation whole.
 - A message you have typed but not sent is still there after closing the project.
+- When Claude Code is not installed and Codex is, or the other way around, CAD Studio uses the one that is there. The missing-program sheet says which account you need and leads to other AI programs.
 
 ## 1.4.1 (2026-12-24)
 

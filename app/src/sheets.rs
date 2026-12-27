@@ -74,6 +74,8 @@ pub fn custom_path_placeholder(kind: AgentKind) -> String {
 pub enum AgentMessage {
     CustomPath(String),
     OpenTerminal,
+    /// To the settings' choice of AI program.
+    OtherProgram,
     Close,
     Verify,
     /// A Verify finished: `false` = still nothing working.
@@ -125,7 +127,10 @@ pub fn update_agent_missing(
             sheet.last_verified_missing = !found;
         }
         AgentMessage::Copy(code) => return cosmic::iced::clipboard::write(code.clone()),
-        AgentMessage::OpenTerminal | AgentMessage::Close | AgentMessage::Verify => {}
+        AgentMessage::OpenTerminal
+        | AgentMessage::OtherProgram
+        | AgentMessage::Close
+        | AgentMessage::Verify => {}
     }
     Task::none()
 }
@@ -163,7 +168,15 @@ pub fn view_agent_missing(sheet: &AgentMissing) -> Element<'_, AgentMessage> {
     .width(Length::Fill)
     .wrapping(Wrapping::Word);
 
-    let mut stack = Column::new().spacing(14).push(head).push(intro);
+    let account = match sheet.kind {
+        AgentKind::Codex => fl!("needs-chatgpt-account"),
+        _ => fl!("needs-claude-account"),
+    };
+    let mut stack = Column::new()
+        .spacing(14)
+        .push(head)
+        .push(intro)
+        .push(callout(account));
     for command in install_commands(sheet.kind) {
         stack = stack.push(ui::code_block::code_block(
             command,
@@ -203,6 +216,10 @@ pub fn view_agent_missing(sheet: &AgentMissing) -> Element<'_, AgentMessage> {
         .push(ui::button::push(
             fl!("apri-il-terminale"),
             Some(AgentMessage::OpenTerminal),
+        ))
+        .push(ui::button::push(
+            fl!("other-ai-program"),
+            Some(AgentMessage::OtherProgram),
         ))
         .push(Space::new().width(Length::Fill))
         .push(ui::button::push(fl!("chiudi"), Some(AgentMessage::Close)))

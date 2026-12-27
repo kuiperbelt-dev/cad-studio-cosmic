@@ -571,3 +571,6 @@ close-text = La fermeture l’arrête.
 close-stop = Arrêter et fermer
 close-keep = Continuer
 chat-unreadable = La conversation précédente est illisible. Le fichier a été conservé.
+needs-claude-account = Un compte Claude est nécessaire.
+needs-chatgpt-account = Un compte ChatGPT est nécessaire.
+other-ai-program = Autre programme d’IA…
