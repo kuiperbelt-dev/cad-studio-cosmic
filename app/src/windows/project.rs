@@ -188,6 +188,8 @@ pub enum Command {
     Reveal,
     OpenInSlicer,
     ProjectSettings,
+    /// Model > Versions: open the version history card.
+    Versions,
     /// An app command listed in the View menu.
     App(AppCommand),
 }
@@ -387,6 +389,8 @@ pub struct ProjectWindow {
     /// would rebuild every row's text every second; version_menu's
     /// view_versions doc).
     version_card: Option<time::OffsetDateTime>,
+    /// Each version's change in words, read when the history changes.
+    version_summaries: std::collections::HashMap<i64, String>,
     /// The focus command's one-second pane highlight.
     focus_flash: Option<PaneKind>,
     /// "Open in Slicer" is at work.
@@ -628,6 +632,7 @@ impl ProjectWindow {
             work_started_at: None,
             shown_issues: None,
             version_card: None,
+            version_summaries: Default::default(),
             focus_flash: None,
             slicer_opening: false,
             sheet: None,
@@ -653,7 +658,27 @@ impl ProjectWindow {
     /// `project.history` / `metadata.currentVersion`): refreshed at open,
     /// after a build records a version, and after a restore.
     fn sync_version_markers(&mut self) {
-        self.chat.versions = self.bridge.versions().iter().map(|v| v.number).collect();
+        let versions = self.bridge.versions();
+        let now = time::OffsetDateTime::now_utc();
+        self.chat.versions = versions.iter().map(|v| v.number).collect();
+        self.version_summaries = versions
+            .iter()
+            .map(|v| {
+                let script = std::fs::read_to_string(folder::model_script(&folder::version_dir(
+                    &self.root, v.number,
+                )))
+                .unwrap_or_default();
+                (v.number, version_menu::describe(&v.prompt, &script))
+            })
+            .collect();
+        self.chat.version_labels = versions
+            .iter()
+            .map(|v| {
+                let when = version_menu::when_local(v.created_at, now);
+                let words = format!("{} · {when}", self.version_summaries[&v.number]);
+                (v.number, words)
+            })
+            .collect();
         self.chat.current_version = self.metadata.current_version;
     }
 
@@ -1578,6 +1603,12 @@ impl ProjectWindow {
                 }
                 self.open_in_slicer()
             }
+            Command::Versions => {
+                if self.version_card.is_none() {
+                    return self.update(Message::ToggleVersionCard);
+                }
+                Task::none()
+            }
             Command::ProjectSettings => {
                 self.show_settings();
                 Task::none()
@@ -2119,6 +2150,7 @@ impl ProjectWindow {
                         &version_menu::menu_entries(
                             &self.bridge.versions(),
                             self.metadata.current_version,
+                            &self.version_summaries,
                         ),
                         busy,
                         now,
@@ -2426,6 +2458,11 @@ impl ProjectWindow {
                 Command::OpenInSlicer,
             ),
             Item::Divider,
+            gate(
+                !self.chat.versions.is_empty(),
+                fl!("versioni"),
+                Command::Versions,
+            ),
             Item::Button(fl!("project-settings"), None, Command::ProjectSettings),
         ]
     }

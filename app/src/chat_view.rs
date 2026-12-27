@@ -811,14 +811,21 @@ fn version_marker<'a>(
     number: i64,
     busy: bool,
 ) -> Element<'a, Message> {
+    let words = match chat.version_labels.get(&number) {
+        Some(label) => format!("{} · {label}", message.text),
+        None => message.text.clone(),
+    };
     let mut line = Row::new()
         .spacing(6)
         .align_y(Alignment::Center)
         .push(sf_icon(Symbol::ClockArrowCirclepath, 11, Tone::Secondary))
         .push(
-            styled_text(message.text.as_str(), CAPTION, Tone::Secondary).font(cosmic::font::mono()),
-        )
-        .push(Space::new().width(Length::Fill));
+            styled_text(words, CAPTION, Tone::Secondary)
+                .font(cosmic::font::mono())
+                .wrapping(Wrapping::None)
+                .ellipsize(Ellipsize::Middle(EllipsizeHeightLimit::Lines(1)))
+                .width(Length::Fill),
+        );
     match chat::marker_affordance(number, &chat.versions, chat.current_version, busy) {
         MarkerAffordance::None => {}
         MarkerAffordance::Current => {

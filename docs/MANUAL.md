@@ -316,7 +316,8 @@ The drawing pane shows the pages the script drew: the whole object, then one pag
 
 ## Versions
 
-Every turn or build that changes `model.py` is saved as a version. The clock button in the header lists them.
+Every turn or build that changes `model.py` is saved as a version. The clock button in the header lists them, as does
+**Model > Versions**. Each one says what changed and when.
 Click one to restore its script and its output files. The chat stays as it is.
 
 Restoring replaces `model.py` and everything in `output/`, without asking. Later versions stay in the list, so you

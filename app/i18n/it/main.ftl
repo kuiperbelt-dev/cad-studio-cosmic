@@ -362,6 +362,7 @@ version-relative-hours = {$n} ore fa
 version-relative-yesterday = ieri
 version-relative-days = {$n} giorni fa
 version-date-time = {$day} {$month} {$year}, {$time}
+version-date-short = {$day} {$month}
 version-hour-cycle = 24
 version-month-jan = gen
 version-month-feb = feb

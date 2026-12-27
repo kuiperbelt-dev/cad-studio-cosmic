@@ -362,6 +362,7 @@ version-relative-hours = {$n} hours ago
 version-relative-yesterday = yesterday
 version-relative-days = {$n} days ago
 version-date-time = {$month} {$day}, {$year} at {$time}
+version-date-short = {$month} {$day}
 version-hour-cycle = 12
 version-month-jan = Jan
 version-month-feb = Feb

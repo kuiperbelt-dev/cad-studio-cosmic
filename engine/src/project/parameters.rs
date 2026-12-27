@@ -76,6 +76,20 @@ pub fn scan(script: &str) -> BTreeMap<String, f64> {
         .collect()
 }
 
+/// The unit a script's comment gives for `name`: "(mm)" or "(deg)" at the
+/// end of its assignment line. No unit is guessed.
+pub fn unit_of(script: &str, name: &str) -> Option<&'static str> {
+    let pattern = format!(r"(?m)^\s*{}{NUMBER_RHS}[^#\n]*#(.*)$", regex::escape(name));
+    let comment = Regex::new(&pattern).ok()?.captures(script)?.get(2)?.as_str();
+    if comment.contains("(mm)") {
+        Some("mm")
+    } else if comment.contains("(deg)") || comment.contains("(°)") {
+        Some("°")
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ParameterError {
     #[error("parameter {name:?} not found in model.py")]
@@ -146,4 +160,18 @@ pub fn set_parameter(
     let rewrite = rewrite_value(&script, name, value)?;
     crate::storage::atomic_write(&path, rewrite.script.as_bytes())?;
     Ok(rewrite)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_unit_comes_from_the_comment_on_the_line() {
+        let script = "WIDTH = 23  # outer width (mm)\nTILT = 5 # (deg)\nHOLES = 4  # holes\nLID = 2\n# other (mm)\n";
+        assert_eq!(unit_of(script, "WIDTH"), Some("mm"));
+        assert_eq!(unit_of(script, "TILT"), Some("°"));
+        assert_eq!(unit_of(script, "HOLES"), None);
+        assert_eq!(unit_of(script, "LID"), None);
+    }
 }

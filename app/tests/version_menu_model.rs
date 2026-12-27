@@ -30,7 +30,7 @@ fn entries_are_newest_first_with_current_marked() {
             session_id: None,
         })
         .collect::<Vec<_>>();
-    let entries = menu_entries(&vs, Some(2));
+    let entries = menu_entries(&vs, Some(2), &Default::default());
     assert_eq!(
         entries.iter().map(|e| e.number).collect::<Vec<_>>(),
         [3, 2, 1]
@@ -47,8 +47,8 @@ fn entries_carry_the_summarized_prompt() {
         prompt: "a 20 mm cube\nwith more detail".into(),
         session_id: None,
     }];
-    let entries = menu_entries(&vs, None);
-    assert_eq!(entries[0].prompt_summary, "a 20 mm cube");
+    let entries = menu_entries(&vs, None, &Default::default());
+    assert_eq!(entries[0].summary, "a 20 mm cube");
     assert!(!entries[0].is_current, "no current means none marked");
 }
 

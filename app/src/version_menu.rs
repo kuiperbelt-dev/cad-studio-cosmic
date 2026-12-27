@@ -23,6 +23,8 @@
 //! locale-aware formatters, which no catalog key backs. They label each
 //! row's tooltip, where the date stays reachable.
 
+use std::collections::HashMap;
+
 use time::OffsetDateTime;
 
 use engine::project::versions::ProjectVersion;
@@ -44,7 +46,8 @@ const MENU: Backdrop = Backdrop::Material;
 pub struct VersionEntry {
     pub number: i64,
     pub created_at: OffsetDateTime,
-    pub prompt_summary: String,
+    /// What the version changed, in words ([`describe`]).
+    pub summary: String,
     pub is_current: bool,
 }
 
@@ -61,17 +64,76 @@ pub fn prompt_summary(prompt: &str) -> String {
     }
 }
 
+/// A script's parameter name as words: `LID_CLEARANCE` is "Lid clearance".
+pub fn readable_name(name: &str) -> String {
+    let spaced = name.replace('_', " ");
+    let mut chars = spaced.trim().chars();
+    let Some(first) = chars.next() else {
+        return name.to_string();
+    };
+    first
+        .to_uppercase()
+        .chain(chars.flat_map(char::to_lowercase))
+        .collect()
+}
+
+/// A version's prompt in words. A slider or typed value records
+/// `NAME = 23`, which reads "Name 23 mm" with the unit of the version's
+/// `script`; anything else is the message's first line.
+pub fn describe(prompt: &str, script: &str) -> String {
+    if let Some((name, value)) = prompt.split_once(" = ")
+        && !name.is_empty()
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && value.parse::<f64>().is_ok()
+    {
+        let mut out = format!("{} {value}", readable_name(name));
+        if let Some(unit) = engine::project::parameters::unit_of(script, name) {
+            if unit != "°" {
+                out.push(' ');
+            }
+            out.push_str(unit);
+        }
+        return out;
+    }
+    prompt_summary(prompt)
+}
+
+/// When a version was made: the time for today's, the day for older ones.
+/// Both arguments are in the zone to show.
+pub fn when(at: OffsetDateTime, now: OffsetDateTime) -> String {
+    if at.date() == now.date() {
+        clock(at)
+    } else {
+        fl!("version-date-short", month = month(at), day = at.day())
+    }
+}
+
+/// [`when`] in the system time zone.
+pub fn when_local(at: OffsetDateTime, now: OffsetDateTime) -> String {
+    when(
+        at.to_offset(local_offset(at)),
+        now.to_offset(local_offset(now)),
+    )
+}
+
 /// The menu's rows: versions newest-first (upstream `.reversed()` over the
 /// ascending history), each with its summarized prompt and the current one
 /// marked.
-pub fn menu_entries(versions: &[ProjectVersion], current: Option<i64>) -> Vec<VersionEntry> {
+pub fn menu_entries(
+    versions: &[ProjectVersion],
+    current: Option<i64>,
+    summaries: &HashMap<i64, String>,
+) -> Vec<VersionEntry> {
     versions
         .iter()
         .rev()
         .map(|version| VersionEntry {
             number: version.number,
             created_at: version.created_at,
-            prompt_summary: prompt_summary(&version.prompt),
+            summary: summaries
+                .get(&version.number)
+                .cloned()
+                .unwrap_or_else(|| prompt_summary(&version.prompt)),
             is_current: Some(version.number) == current,
         })
         .collect()
@@ -118,7 +180,17 @@ fn local_offset(at: OffsetDateTime) -> time::UtcOffset {
 
 /// [`abbreviated`] for a timestamp already in the zone to show.
 pub fn abbreviated_at(at: OffsetDateTime) -> String {
-    let month = match at.month() {
+    fl!(
+        "version-date-time",
+        month = month(at),
+        day = at.day(),
+        year = at.year(),
+        time = clock(at)
+    )
+}
+
+fn month(at: OffsetDateTime) -> String {
+    match at.month() {
         time::Month::January => fl!("version-month-jan"),
         time::Month::February => fl!("version-month-feb"),
         time::Month::March => fl!("version-month-mar"),
@@ -131,9 +203,12 @@ pub fn abbreviated_at(at: OffsetDateTime) -> String {
         time::Month::October => fl!("version-month-oct"),
         time::Month::November => fl!("version-month-nov"),
         time::Month::December => fl!("version-month-dec"),
-    };
+    }
+}
+
+fn clock(at: OffsetDateTime) -> String {
     // the language's clock: `version-hour-cycle` is 12 or 24
-    let time = if fl!("version-hour-cycle") == "12" {
+    if fl!("version-hour-cycle") == "12" {
         let hour12 = match at.hour() % 12 {
             0 => 12, // midnight and noon both read 12
             hour => hour,
@@ -142,14 +217,7 @@ pub fn abbreviated_at(at: OffsetDateTime) -> String {
         format!("{hour12}:{:02} {meridiem}", at.minute())
     } else {
         format!("{}:{:02}", at.hour(), at.minute())
-    };
-    fl!(
-        "version-date-time",
-        month = month,
-        day = at.day(),
-        year = at.year(),
-        time = time
-    )
+    }
 }
 
 /// An entry's subtitle: the relative distance and the abbreviated date
@@ -175,6 +243,8 @@ const CARD_INSET_TOP: f32 = 5.0;
 const HEADER_HEIGHT: f32 = 23.0;
 const ROW_HEIGHT: f32 = 34.0;
 const TEXT_INSET: f32 = 14.5;
+/// The column of the current version's check mark.
+const CHECK_WIDTH: f32 = 18.0;
 /// The pill's `chevron.down` cell and the blank margin its grid leaves
 /// on each side of the glyph.
 const CHEVRON_CELL: f32 = 13.0;
@@ -250,6 +320,8 @@ pub fn view_versions<Message: Clone + 'static>(
     on_restore: impl Fn(i64) -> Message + Clone + 'static,
 ) -> cosmic::Element<'static, Message> {
     use cosmic::iced::alignment::Vertical;
+    use cosmic::iced::advanced::text::EllipsizeHeightLimit;
+    use cosmic::iced::widget::text::Ellipsize;
     use cosmic::iced::{Alignment, Length};
     use cosmic::widget::{Column, Row, Space, button, container, scrollable, text};
 
@@ -300,19 +372,40 @@ pub fn view_versions<Message: Clone + 'static>(
             let restore = on_restore.clone();
             let on_press = (!busy).then(move || restore(entry.number));
             let tone = ui_button::content_tone(Tone::Primary, &on_press);
+            let mut mark = container(Space::new())
+                .width(Length::Fixed(CHECK_WIDTH))
+                .align_y(Vertical::Center);
+            if entry.is_current {
+                mark = container(icon(Symbol::Checkmark, 11.0, Tone::Primary, MENU))
+                    .width(Length::Fixed(CHECK_WIDTH))
+                    .align_y(Vertical::Center);
+            }
             let head = Row::new()
                 .align_y(Alignment::Center)
-                .push(Space::new().width(Length::Fixed(TEXT_INSET)))
+                .push(Space::new().width(Length::Fixed(TEXT_INSET - 5.0)))
+                .push(mark)
+                .push(
+                    line(
+                        fl!(
+                            "versione-lld-2",
+                            version = entry.number,
+                            summary = entry.summary.clone()
+                        ),
+                        crate::typography::BODY,
+                        tone,
+                        false,
+                    )
+                    .width(Length::Fill)
+                    .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1))),
+                )
+                .push(Space::new().width(Length::Fixed(8.0)))
                 .push(line(
-                    fl!(
-                        "versione-lld-2",
-                        version = entry.number,
-                        summary = entry.prompt_summary
-                    ),
-                    crate::typography::BODY,
-                    tone,
+                    when_local(entry.created_at, now),
+                    crate::typography::CALLOUT,
+                    Tone::Secondary,
                     false,
-                ));
+                ))
+                .push(Space::new().width(Length::Fixed(TEXT_INSET - 5.0)));
             let body = Column::new()
                 .push(
                     container(head)
@@ -357,7 +450,7 @@ mod tests {
         VersionEntry {
             number,
             created_at: OffsetDateTime::now_utc() - time::Duration::minutes(minutes_ago),
-            prompt_summary: "a bracket".into(),
+            summary: "a bracket".into(),
             is_current: false,
         }
     }
@@ -406,6 +499,33 @@ mod tests {
         crate::localize::select("en");
         assert_eq!(italian.0, "13 ott 2026, 15:04");
         assert_eq!(italian.1, "3 giorni fa");
+    }
+
+    #[test]
+    fn a_changed_value_reads_as_words() {
+        let script = "LID_CLEARANCE = 0.2  # gap between lid and box (mm)\nRIBS = 3\n";
+        assert_eq!(
+            describe("LID_CLEARANCE = 0.2", script),
+            "Lid clearance 0.2 mm"
+        );
+        assert_eq!(describe("RIBS = 3", script), "Ribs 3");
+        assert_eq!(describe("WIDTH = 23", ""), "Width 23");
+        assert_eq!(describe("make x = bigger", script), "make x = bigger");
+        assert_eq!(describe("a hook\nfor my rail", script), "a hook");
+    }
+
+    #[test]
+    fn todays_version_shows_the_time_and_an_older_one_the_day() {
+        let _lang = crate::localize::pin_en();
+        let now = time::macros::datetime!(2026-10-13 15:04 UTC);
+        assert_eq!(
+            when(time::macros::datetime!(2026-10-13 10:41 UTC), now),
+            "10:41 AM"
+        );
+        assert_eq!(
+            when(time::macros::datetime!(2026-10-12 23:59 UTC), now),
+            "Oct 12"
+        );
     }
 
     /// The card builds in every shape: empty, idle, busy (Element
