@@ -123,7 +123,7 @@ pub fn restore(project_root: &Path, version: &ProjectVersion) -> Result<(), Vers
 
 /// Make `output/` hold what `source` holds; no `source` leaves it empty. The
 /// copy is made beside it first, so a failure leaves `output/` as it was.
-pub(super) fn replace_outputs(project_root: &Path, source: &Path) -> std::io::Result<()> {
+pub fn replace_outputs(project_root: &Path, source: &Path) -> std::io::Result<()> {
     let support = folder::support_dir(project_root);
     let new = support.join("output.new");
     remove_path(&new)?;

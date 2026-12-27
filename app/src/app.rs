@@ -11,7 +11,7 @@
 //! after the main-window pointer moves to a surviving window so the close
 //! does not exit the app; the last window closing exits.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -234,7 +234,7 @@ pub struct CadStudio {
     /// The project window asking whether to close over its running work.
     close_asked: Option<window::Id>,
     /// The window that closes as soon as its work has stopped.
-    closing: Option<window::Id>,
+    closing: HashSet<window::Id>,
     /// The drive harness's probe (only with CAD_STUDIO_DRIVE): the project
     /// window's activity, published after every update.
     drive_probe: Option<Arc<crate::drive::TurnProbe>>,
@@ -296,7 +296,7 @@ impl Application for CadStudio {
             python,
             quit_asked: None,
             close_asked: None,
-            closing: None,
+            closing: HashSet::new(),
             drive_probe,
         };
 
@@ -348,7 +348,7 @@ impl Application for CadStudio {
                 .map(|id| {
                     Task::done(Message::Project(
                         id,
-                        project::Message::ExportChosen(Ok(path)),
+                        project::Message::ExportChosen(Ok(path), None),
                     ))
                 })
                 .unwrap_or_else(Task::none)
@@ -434,7 +434,7 @@ impl Application for CadStudio {
                 // stop first: the window goes once the stop has put the
                 // script back
                 Some(id) => {
-                    self.closing = Some(id);
+                    self.closing.insert(id);
                     self.update_project(id, project::Message::Command(project::Command::Stop))
                 }
                 None => Task::none(),
@@ -446,7 +446,19 @@ impl Application for CadStudio {
             Message::DragWindow(id) => cosmic::iced::window::drag(id),
             Message::ToggleMaximize(id) => cosmic::iced::window::toggle_maximize(id),
             Message::WindowMenu(id) => cosmic::iced::window::show_system_menu(id),
-            Message::WindowOpened(id) => window::run(id, crate::raise::listen).discard(),
+            Message::WindowOpened(id) => {
+                let listen = window::run(id, crate::raise::listen).discard();
+                // a kept message can be sent with Return straight away
+                match self.windows.get(&id) {
+                    Some(WindowKind::Project(project)) if project.has_draft() => Task::batch([
+                        listen,
+                        crate::chat_view::ChatPane::focus_input()
+                            .map(move |m| Message::Project(id, project::Message::Chat(m)))
+                            .map(Action::App),
+                    ]),
+                    _ => listen,
+                }
+            }
             Message::WindowClosed(id) => self.window_closed(id),
             Message::QuitConfirmed => self.quit(),
             Message::QuitDismissed => {
@@ -546,14 +558,18 @@ impl Application for CadStudio {
         if self.close_asked.is_some_and(|id| !self.is_working(id)) {
             self.close_asked = None;
         }
-        let stopped = self.closing.filter(|id| !self.is_working(*id));
-        let task = match stopped {
-            Some(id) => {
-                self.closing = None;
-                Task::batch([task, self.close_window(id)])
-            }
-            None => task,
-        };
+        let stopped: Vec<_> = self
+            .closing
+            .iter()
+            .copied()
+            .filter(|id| !self.is_working(*id))
+            .collect();
+        let mut closes = vec![task];
+        for id in stopped {
+            self.closing.remove(&id);
+            closes.push(self.close_window(id));
+        }
+        let task = Task::batch(closes);
         if let Some(probe) = &self.drive_probe {
             probe.publish(&self.project_activity());
         }
@@ -1870,7 +1886,12 @@ impl CadStudio {
     }
 
     /// Stop all work and settle it: the process may end right after.
-    fn stop_all(&self) {
+    fn stop_all(&mut self) {
+        for kind in self.windows.values_mut() {
+            if let WindowKind::Project(project) = kind {
+                project.save_draft();
+            }
+        }
         crate::bridge::Bridge::quit(self.windows.values().filter_map(|kind| match kind {
             WindowKind::Project(project) => Some(&project.bridge),
             _ => None,
@@ -1918,7 +1939,9 @@ impl CadStudio {
         if self.windows.len() == 1 {
             self.stop_all();
         }
-        self.windows.remove(&id);
+        if let Some(WindowKind::Project(mut project)) = self.windows.remove(&id) {
+            project.save_draft();
+        }
         if self.quit_asked == Some(id) {
             self.quit_asked = None;
         }
@@ -2784,7 +2807,7 @@ mod shell_behavior {
             python: sheets::PythonSetup::default(),
             quit_asked: None,
             close_asked: None,
-            closing: None,
+            closing: HashSet::new(),
             drive_probe: None,
         };
         Fixture { app, welcome, dir }
@@ -3344,6 +3367,20 @@ mod shell_behavior {
         std::os::unix::fs::symlink(f.dir.join("Staffa"), &link).unwrap();
         let _ = f.app.open_project(link);
         assert_eq!(count(&f.app, |k| matches!(k, WindowKind::Project(_))), 1);
+    }
+
+    #[tokio::test]
+    async fn every_project_told_to_stop_and_close_closes() {
+        let mut f = fixture();
+        let ids = open_projects_with_motion(&mut f, ["A", "B"]);
+        for &id in &ids {
+            set_working(&mut f.app, id);
+        }
+        for &id in &ids {
+            let _ = f.app.update(Message::CloseWindow(id));
+            let _ = f.app.update(Message::CloseConfirmed);
+        }
+        assert_eq!(f.app.closing, ids.into_iter().collect::<HashSet<_>>());
     }
 
     #[tokio::test]

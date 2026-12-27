@@ -198,3 +198,44 @@ async fn a_chat_unreadable_for_a_moment_is_not_written_over() {
     std::fs::set_permissions(&chat, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(load_chat(&root).unwrap(), before);
 }
+
+#[tokio::test]
+async fn a_failed_build_leaves_the_last_part_that_worked_in_output() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    let (mut bridge, mut messages) = open(&root);
+    bridge.start_build(None).unwrap();
+    until(&mut messages, built).await;
+    let part = std::fs::read(root.join("output/model.3mf")).unwrap();
+    std::fs::write(root.join("model.py"), "broken\n").unwrap();
+    // what a script that fails late has already written
+    std::fs::write(root.join("output/model.3mf"), "new shape").unwrap();
+    // SAFETY: this test holds ENV_LOCK.
+    unsafe { std::env::set_var("CAD_FAKE_PY_MODE", "fail") };
+    bridge.start_build(None).unwrap();
+    until(&mut messages, built).await;
+    assert_eq!(std::fs::read(root.join("output/model.3mf")).unwrap(), part);
+
+    // the error belongs to this script and to no other
+    std::fs::write(root.join("model.py"), "edited\n").unwrap();
+    assert_eq!(bridge.check_not_built(), Some(1));
+    bridge.ask_agent_to_fix_current().unwrap();
+    until(&mut messages, |m| matches!(m, Message::TurnStarted { .. })).await;
+    let asked = load_chat(&root).unwrap().pop().unwrap().text;
+    assert_eq!(asked, "model.py doesn’t build. Run it and fix the script.");
+}
+
+#[tokio::test]
+async fn a_value_written_but_not_built_is_marked() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    let (mut bridge, mut messages) = open(&root);
+    bridge.start_build(None).unwrap();
+    until(&mut messages, built).await;
+    bridge.set_python_state(engine::python::env::EnvState::Unknown);
+    bridge.set_parameter("wall", 9.0).unwrap();
+    assert_eq!(script(&root).as_deref(), Some("wall = 9\nheight = 10\n"));
+    assert_eq!(bridge.not_built(), Some(1));
+}

@@ -266,9 +266,13 @@ pub enum Message {
     /// The export save portal answered (`Err` = cancelled — upstream's
     /// `guard let destination … else { return }`); the drive harness's
     /// `saveas` injects the `Ok` arm directly, the portal needing a user.
-    ExportChosen(Result<PathBuf, String>),
+    /// The chosen destination, and the version that was agreed to when the
+    /// last change did not build.
+    ExportChosen(Result<PathBuf, String>, Option<i64>),
     /// The zip finished: `Some(destination)` on status 0 (revealed), `None`
     /// on anything else — zip missing included (the failed activity row).
+    /// The pause after typing is over.
+    SaveDraft,
     ExportDone(Option<PathBuf>),
     /// "Open in Slicer" has handed its file over, with what to tell the user.
     SlicerOpened(Vec<Told>),
@@ -361,6 +365,7 @@ pub struct ProjectWindow {
     pub chat_pane: ChatPane,
     /// The unsent message as it is on disk.
     kept_draft: String,
+    draft_waiting: bool,
     /// The engine the empty transcript names ([`chat_view::empty_state_engine`]
     /// as of the last settings change).
     pub engine: engine::agent::locator::AgentKind,
@@ -478,6 +483,9 @@ fn drawing_pages(output_dir: &Path) -> Vec<PathBuf> {
     }
     pages
 }
+
+/// How often an unsent message is written while it is being typed.
+const DRAFT_PAUSE: Duration = Duration::from_millis(500);
 
 /// The export set (upstream `exportPackage`, Project.swift:437-441):
 /// `model.py` first, then every non-dot entry of `output/`, each filtered
@@ -597,6 +605,7 @@ impl ProjectWindow {
                 pane
             },
             kept_draft: kept_draft.clone(),
+            draft_waiting: false,
             engine: chat_view::empty_state_engine(store),
             viewer: {
                 let mut pane = ViewerPane::new_with_settings(
@@ -828,8 +837,13 @@ impl ProjectWindow {
                 Task::none()
             }
             Message::AttachChosen(Err(_cancelled)) => Task::none(),
-            Message::ExportChosen(result) => self.export_chosen(result),
+            Message::ExportChosen(result, agreed) => self.export_chosen(result, agreed),
             Message::ExportDone(destination) => self.export_done(destination),
+            Message::SaveDraft => {
+                self.draft_waiting = false;
+                self.save_draft();
+                Task::none()
+            }
             Message::SlicerOpened(told) => self.slicer_opened(told),
             Message::NoSlicer => {
                 self.slicer_opening = false;
@@ -926,15 +940,7 @@ impl ProjectWindow {
                 Task::none()
             }
             Viewer::Parameters(parameters_view::Message::FixBuild) => {
-                let traceback = self
-                    .chat
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|row| row.action == Some(store::Action::AskClaudeToFix))
-                    .and_then(|row| row.detail.clone())
-                    .unwrap_or_default();
-                let _ = self.bridge.ask_agent_to_fix(&traceback);
+                let _ = self.bridge.ask_agent_to_fix_current();
                 self.set_activity(self.bridge.activity());
                 Task::none()
             }
@@ -1062,12 +1068,20 @@ impl ProjectWindow {
     /// panel returns; the chosen destination zips model.py + the non-dot
     /// outputs (the spawn is the app layer's — argv only, destination
     /// removed first)
-    fn export_chosen(&mut self, result: Result<PathBuf, String>) -> Task<Message> {
+    fn export_chosen(
+        &mut self,
+        result: Result<PathBuf, String>,
+        agreed: Option<i64>,
+    ) -> Task<Message> {
         let Ok(destination) = result else {
             return Task::none();
         };
+        // a turn or build started behind the dialog is rewriting the files
+        if self.is_busy() {
+            return self.notice(fl!("export-while-working"));
+        }
         // a script that does not build does not go out beside an older part
-        let files = match self.bridge.not_built() {
+        let files = match agreed.or_else(|| self.bridge.check_not_built()) {
             Some(number) => export_files(&folder::version_dir(&self.root, number)),
             None => export_files(&self.root),
         };
@@ -1082,12 +1096,16 @@ impl ProjectWindow {
     fn export_done(&mut self, destination: Option<PathBuf>) -> Task<Message> {
         match destination {
             Some(destination) => {
-                self.set_activity(Activity::Succeeded(fl!("pacchetto-esportato")));
+                // the running turn or build keeps the status line
+                if !self.is_busy() {
+                    self.set_activity(Activity::Succeeded(fl!("pacchetto-esportato")));
+                }
                 CosmicTask::future(async move {
                     crate::app::reveal_path(destination).await;
                     Message::Tick
                 })
             }
+            None if self.is_busy() => self.notice(fl!("esportazione-non-riuscita")),
             None => {
                 self.set_activity(Activity::Failed(fl!("esportazione-non-riuscita")));
                 Task::none()
@@ -1267,13 +1285,34 @@ impl ProjectWindow {
         if self.chat.draft != self.chat_pane.draft() {
             self.chat.draft = self.chat_pane.draft();
         }
-        self.keep_draft();
-        task
+        let keep = self.keep_draft_later();
+        Task::batch([task, keep])
+    }
+
+    pub fn has_draft(&self) -> bool {
+        !self.chat_pane.draft().trim().is_empty()
+    }
+
+    /// Write the draft after a pause, so that typing does not wait for the
+    /// disk. Sending or clearing it removes the file at once.
+    fn keep_draft_later(&mut self) -> Task<Message> {
+        if self.chat_pane.draft().trim().is_empty() {
+            self.save_draft();
+            return Task::none();
+        }
+        if self.draft_waiting || self.chat_pane.draft() == self.kept_draft {
+            return Task::none();
+        }
+        self.draft_waiting = true;
+        Task::future(async {
+            tokio::time::sleep(DRAFT_PAUSE).await;
+            Message::SaveDraft
+        })
     }
 
     /// The unsent message lives with the project, so that closing the window
     /// (or a crash) does not lose it.
-    fn keep_draft(&mut self) {
+    pub fn save_draft(&mut self) {
         let draft = self.chat_pane.draft();
         if draft == self.kept_draft {
             return;
@@ -1501,15 +1540,11 @@ impl ProjectWindow {
                 Task::none()
             }
             Command::Export => {
-                // The menu item this shortcut rides is disabled without
-                // model.3mf (Commands.swift:131's hasThreeMF gate) and NOT
-                // while busy — upstream's menu/toolbar split, copied as-is.
-                // The keybind is the menu item's, so the arm repeats only
-                // its gate.
-                if !self.output_dir().join(folder::MODEL_3MF).exists() {
+                // the shortcut repeats the menu item's gate
+                if self.is_busy() || !self.output_dir().join(folder::MODEL_3MF).exists() {
                     return Task::none();
                 }
-                if self.bridge.not_built().is_some() {
+                if self.bridge.check_not_built().is_some() {
                     self.sheet = Some(Sheet::NotBuilt(command));
                     return Task::none();
                 }
@@ -1523,7 +1558,10 @@ impl ProjectWindow {
                 })
             }
             Command::OpenInSlicer => {
-                if self.bridge.not_built().is_some() {
+                if self.is_busy() {
+                    return Task::none();
+                }
+                if self.bridge.check_not_built().is_some() {
                     self.sheet = Some(Sheet::NotBuilt(command));
                     return Task::none();
                 }
@@ -1538,8 +1576,9 @@ impl ProjectWindow {
 
     fn choose_export(&mut self) -> Task<Message> {
         let name = self.name.clone();
+        let agreed = self.bridge.not_built();
         CosmicTask::future(async move {
-            Message::ExportChosen(crate::app::choose_save_file(&name).await)
+            Message::ExportChosen(crate::app::choose_save_file(&name).await, agreed)
         })
     }
 
@@ -1555,6 +1594,9 @@ impl ProjectWindow {
     /// The old version was asked for knowingly: go on with `command`.
     fn keep_old_version(&mut self, command: Command) -> Task<Message> {
         self.sheet = None;
+        if self.is_busy() {
+            return Task::none();
+        }
         match command {
             Command::Export => self.choose_export(),
             _ => self.open_in_slicer(),
@@ -1713,7 +1755,12 @@ impl ProjectWindow {
         if lines.is_empty() {
             return Task::none();
         }
-        let number = self.viewer.show_notice(lines.join("\n"));
+        self.notice(lines.join("\n"))
+    }
+
+    /// Say something over the viewer for a while.
+    fn notice(&mut self, text: String) -> Task<Message> {
+        let number = self.viewer.show_notice(text);
         Task::future(async move {
             tokio::time::sleep(NOTICE_TIME).await;
             Message::Viewer(crate::viewer_pane::Message::NoticeExpired(number))
@@ -2075,8 +2122,6 @@ impl ProjectWindow {
                 Some(Message::Command(Command::Reveal)),
                 fl!("mostra-nel-finder"),
             ))
-            // the toolbar's STRICTER export gate (!hasThreeMF || isBusy;
-            // the menu entry stays clickable while busy — upstream's split)
             .push(toolbar_button(
                 Symbol::SquareAndArrowUp,
                 18.5,
@@ -2088,7 +2133,7 @@ impl ProjectWindow {
                 Symbol::ArrowUpForwardApp,
                 15.0,
                 38.0,
-                has_3mf.then_some(Message::Command(Command::OpenInSlicer)),
+                (has_3mf && !busy).then_some(Message::Command(Command::OpenInSlicer)),
                 fl!("apri-il-file-3mf-nello-slicer-predefinito"),
             ))
             // "Parametri" (:154-159)
@@ -2348,16 +2393,24 @@ impl ProjectWindow {
             }
         };
         let busy = self.is_busy();
-        // the menu gates export and slicer on hasThreeMF only — NOT on busy
-        // (upstream's menu/toolbar split)
+        // export and slicer wait for a running turn or build: it is rewriting
+        // the files
         let has_3mf = self.output_dir().join(folder::MODEL_3MF).exists();
         vec![
             gate(!busy, fl!("compila-modello"), Command::Build),
             gate(busy, fl!("stop"), Command::Stop),
             Item::Divider,
-            gate(has_3mf, fl!("esporta-pacchetto-2"), Command::Export),
+            gate(
+                has_3mf && !busy,
+                fl!("esporta-pacchetto-2"),
+                Command::Export,
+            ),
             Item::Button(fl!("mostra-nel-finder"), None, Command::Reveal),
-            gate(has_3mf, fl!("apri-in-slicer"), Command::OpenInSlicer),
+            gate(
+                has_3mf && !busy,
+                fl!("apri-in-slicer"),
+                Command::OpenInSlicer,
+            ),
             Item::Divider,
             Item::Button(fl!("project-settings"), None, Command::ProjectSettings),
         ]
@@ -3372,7 +3425,7 @@ mod tests {
         let (mut window, _bridge_task) = ProjectWindow::new(root, &SettingsStore::in_temp_dir());
 
         // a cancelled save panel is upstream's `guard … else { return }`
-        let _ = window.update(Message::ExportChosen(Err("cancelled".into())));
+        let _ = window.update(Message::ExportChosen(Err("cancelled".into()), None));
         assert_eq!(
             window.activity,
             Activity::Idle,
@@ -3734,11 +3787,43 @@ mod tests {
         let _ = window.update(Message::Chat(chat_view::Message::SetDraft(
             "a hook for my rail".into(),
         )));
+        // not at every key, but after the pause or on the way out
+        assert!(!draft_path(&root).exists());
+        window.save_draft();
         let mut window = open();
         assert_eq!(window.chat_pane.draft(), "a hook for my rail");
         assert_eq!(window.chat.draft, "a hook for my rail");
         let _ = window.update(Message::Chat(chat_view::Message::SetDraft(String::new())));
         assert_eq!(open().chat_pane.draft(), "");
+    }
+
+    #[tokio::test]
+    async fn a_working_project_keeps_its_status_and_exports_nothing() {
+        let root = std::env::temp_dir().join(format!("cad-busy-{}", uuid::Uuid::new_v4()));
+        store::create_project(
+            root.parent().unwrap(),
+            root.file_name().unwrap().to_str().unwrap(),
+        )
+        .unwrap();
+        std::fs::write(root.join("output/model.3mf"), "part").unwrap();
+        let mut window = ProjectWindow::new(root.clone(), &SettingsStore::in_temp_dir()).0;
+        window.activity = Activity::Working("Building".into());
+        let _ = window.update(Message::ExportDone(Some(root.join("a.zip"))));
+        assert!(window.is_busy(), "closing still asks");
+        let zip = root.join("b.zip");
+        let task = window.update(Message::ExportChosen(Ok(zip), None));
+        assert!(window.is_busy());
+        drop(task);
+        for command in [Command::Export, Command::OpenInSlicer] {
+            let _ = window.update(Message::Command(command));
+            assert!(window.sheet.is_none());
+            assert!(!window.slicer_opening);
+        }
+        for item in window.model_entries() {
+            if let cosmic::widget::menu::Item::Button(_, _, command) = item {
+                assert!(!matches!(command, Command::Export | Command::OpenInSlicer));
+            }
+        }
     }
 
     #[tokio::test]

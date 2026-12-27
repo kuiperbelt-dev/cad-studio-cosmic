@@ -99,6 +99,8 @@ struct Pipeline {
     versions: Vec<ProjectVersion>,
     parameters: Vec<ModelParameter>,
     build_error: Option<String>,
+    /// The last script that failed to build, and what it printed.
+    failure: Option<(Vec<u8>, String)>,
     missing_outputs: Vec<String>,
     /// model.py differs from the current version's: the part and the files
     /// in output/ are not what the script says.
@@ -249,6 +251,7 @@ impl Pipeline {
             unbuilt,
             parameters: refresh_parameters(root),
             build_error: None,
+            failure: None,
             // empty until a turn or a successful build checks the outputs
             // (Project.swift:86, :266, :398)
             missing_outputs: Vec::new(),
@@ -642,6 +645,8 @@ impl Bridge {
                         row.value = value;
                     }
                 }
+                // until a build says otherwise, the part is the old script's
+                self.check_not_built();
                 let _ = self.out.unbounded_send(Message::ParameterCommitted {
                     name: name.to_owned(),
                     value,
@@ -873,6 +878,33 @@ impl Bridge {
         (pipeline.unbuilt && !pipeline.busy())
             .then(|| current_version(&self.root, &pipeline.versions))
             .flatten()
+    }
+
+    /// [`Bridge::not_built`] after looking at model.py again, which may have
+    /// been edited elsewhere.
+    pub fn check_not_built(&self) -> Option<i64> {
+        if !self.pipeline().busy() {
+            let versions = self.pipeline().versions.clone();
+            let stale = unbuilt(&self.root, &versions);
+            self.pipeline().unbuilt = stale;
+        }
+        self.not_built()
+    }
+
+    /// Ask the agent to fix a script that does not build: with the error it
+    /// gave, when this run of the app saw this script fail.
+    pub fn ask_agent_to_fix_current(&self) -> Result<(), BuildRefusal> {
+        let script = std::fs::read(folder::model_script(&self.root)).ok();
+        let error = self
+            .pipeline()
+            .failure
+            .as_ref()
+            .filter(|(failed, output)| Some(failed) == script.as_ref() && !output.is_empty())
+            .map(|(_, output)| output.clone());
+        match error {
+            Some(error) => self.ask_agent_to_fix(&error),
+            None => self.enqueue(fl!("model-py-does-not-build"), Vec::new()),
+        }
     }
 
     /// The recorded version history (upstream `history.versions`).
@@ -1505,8 +1537,9 @@ impl Drive {
                         Ending::Broke
                     };
                     let ended = self.end_turn(ending);
-                    self.pipeline().parameters = refresh_parameters(&self.root);
                     self.refresh_unbuilt();
+                    self.show_last_good_part();
+                    self.pipeline().parameters = refresh_parameters(&self.root);
                     self.pipeline().activity = match ended {
                         Ok(()) => {
                             activity::next(Signal::TurnFinished(outcome), false, transcript.engine)
@@ -1620,6 +1653,9 @@ impl Drive {
                     pipeline.activity = Activity::Succeeded(fl!("modello-generato"));
                 }
                 BuildOutcome::Failed { last_line, output } => {
+                    pipeline.failure = std::fs::read(folder::model_script(&self.root))
+                        .ok()
+                        .map(|script| (script, output.clone()));
                     pipeline.build_error = Some(
                         last_line
                             .clone()
@@ -1654,6 +1690,9 @@ impl Drive {
             self.record_version(&prompt);
         }
         self.refresh_unbuilt();
+        if !succeeded {
+            self.show_last_good_part();
+        }
         self.emit(Message::BuildFinished {
             outcome,
             version_prompt,
@@ -1707,6 +1746,23 @@ impl Drive {
         let versions = self.pipeline().versions.clone();
         let stale = unbuilt(&self.root, &versions);
         self.pipeline().unbuilt = stale;
+    }
+
+    /// A script that does not build may have left some of its files in
+    /// output/: put the last version's back, so that the part shown and the
+    /// one the slicer gets are that version's.
+    fn show_last_good_part(&mut self) {
+        let (unbuilt, versions) = {
+            let pipeline = self.pipeline();
+            (pipeline.unbuilt, pipeline.versions.clone())
+        };
+        let Some(number) = current_version(&self.root, &versions).filter(|_| unbuilt) else {
+            return;
+        };
+        let outputs = folder::output_dir(&folder::version_dir(&self.root, number));
+        if outputs.is_dir() && versions::replace_outputs(&self.root, &outputs).is_ok() {
+            self.pipeline().parameters = refresh_parameters(&self.root);
+        }
     }
 
     /// The successful turn's tail, after TurnFinished is forwarded: record
