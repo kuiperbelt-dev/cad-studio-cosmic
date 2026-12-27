@@ -6,7 +6,7 @@
 - A value typed in Parameters is built on Return and when you leave the field. Escape drops it. Return in other fields no longer goes to the chat box.
 - A change that does not build no longer gets a green tick or a version. The part shown says it is the last one that worked, and Export and Open in Slicer ask first. They wait while a turn or a build is running.
 - Stop, closing and quitting leave your part as it was before the message. If CAD Studio dies mid-message, the next open puts the part back, unless it was changed since. Closing a project that is still working asks first.
-- When a stop or a failed build replaces files in output/, they are kept in .cadstudio/replaced/. Files you saved there stay.
+- When a stop or a failed build replaces files in output/, they are kept in .cadstudio/replaced/. Files you saved there stay; those saved or changed during a stopped message that built are in .cadstudio/replaced/ too.
 - A damaged conversation is kept as a file and you are told. One that cannot be read just now is not written over.
 - Going back to a version changes the part and leaves the conversation whole. If it fails, your script stays.
 - A damaged or unreadable project file is never written over.

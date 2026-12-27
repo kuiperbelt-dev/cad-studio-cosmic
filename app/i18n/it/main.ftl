@@ -569,6 +569,7 @@ not-built-open = Aprire la versione precedente nello slicer?
 not-built-open-go = Apri
 stopped-unchanged = Interrotto. Il tuo pezzo è invariato.
 stopped-not-put-back = Interrotto. Non è stato possibile ripristinare il tuo pezzo. È stata conservata una copia.
+stopped-script-only = Interrotto. model.py è come prima. Non è stato possibile copiare output/, che è rimasto com’è.
 stopped-changed = Interrotto. Il tuo pezzo è stato modificato e non è stato possibile ripristinarlo.
 cut-off-left = L’ultimo messaggio non è stato completato. model.py è cambiato in seguito ed è rimasto com’è.
 close-title = Lavoro in corso

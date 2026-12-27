@@ -5,7 +5,7 @@
 //! .cadstudio/turn/held.json  what the copy belongs to
 //! .cadstudio/turn/model.py   the copy (absent when the turn found none)
 //! .cadstudio/turn/written    hash of model.py as the turn last wrote it
-//! .cadstudio/turn/output/    output/ as the turn found it
+//! .cadstudio/turn/output/    output/ as the turn found it, if there was room
 //! .cadstudio/replaced/       scripts and outputs that were replaced
 //! ```
 //!
@@ -29,6 +29,19 @@ struct Held {
     /// The version the project was at, and the newest one it had.
     version: Option<i64>,
     newest: Option<i64>,
+    /// Whether output/ could be copied too.
+    outputs: bool,
+}
+
+/// What [`put_back`] did.
+#[derive(Debug, PartialEq)]
+pub enum PutBack {
+    /// No copy is held.
+    NoCopy,
+    /// model.py and output/ are as the turn found them.
+    All,
+    /// model.py is; no copy of output/ could be made, so it was left alone.
+    ScriptOnly,
 }
 
 /// What opening a project did about a turn that never ended.
@@ -38,6 +51,8 @@ pub enum Recovery {
     Nothing,
     /// The part is as the turn found it.
     PutBack,
+    /// model.py is; there was no copy of output/.
+    ScriptOnly,
     /// model.py was left as it is; the copy went to this file.
     Left(PathBuf),
     /// The put-back failed; the copy stays.
@@ -100,31 +115,47 @@ pub fn begin(root: &Path) -> std::io::Result<()> {
     if new.is_dir() {
         std::fs::remove_dir_all(&new)?;
     }
-    std::fs::create_dir_all(&new)?;
+    fill(root, &new)
+        .and_then(|()| std::fs::rename(&new, held_dir(root)))
+        // a part-made copy must not keep the disk full
+        .inspect_err(|_| drop(std::fs::remove_dir_all(&new)))?;
+    sync_dir(&folder::support_dir(root))
+}
+
+fn copy_outputs(root: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    if folder::output_dir(root).is_dir() {
+        versions::copy_tree(&folder::output_dir(root), to)?;
+        sync_tree(to)?;
+    }
+    Ok(())
+}
+
+fn fill(root: &Path, new: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(new)?;
     let script = read(&folder::model_script(root))?;
     if let Some(script) = &script {
-        atomic_write(&folder::model_script(&new), script)?;
+        atomic_write(&folder::model_script(new), script)?;
     }
+    // model.py is held even when output/ does not fit
     let output = new.join(OUTPUT_DIR);
-    std::fs::create_dir_all(&output)?;
-    if folder::output_dir(root).is_dir() {
-        versions::copy_tree(&folder::output_dir(root), &output)?;
-        sync_tree(&output)?;
+    let outputs = copy_outputs(root, &output).is_ok();
+    if !outputs && output.is_dir() {
+        std::fs::remove_dir_all(&output)?;
     }
     let version = store::load_metadata_or_new(root).current_version;
     let held = Held {
         script: script.as_deref().map(hash),
         version,
         newest: newest_version(root),
+        outputs,
     };
     atomic_write(
         &new.join("written"),
         state(held.script.as_deref()).as_bytes(),
     )?;
     atomic_write(&new.join("held.json"), &serde_json::to_vec(&held)?)?;
-    sync_dir(&new)?;
-    std::fs::rename(&new, held_dir(root))?;
-    sync_dir(&folder::support_dir(root))
+    sync_dir(new)
 }
 
 /// The running turn may have written model.py: remember what it holds now.
@@ -195,17 +226,16 @@ fn complete(dir: &Path) -> std::io::Result<Option<(Held, Option<Vec<u8>>)>> {
 }
 
 /// Put model.py and output/ back as the turn that just ended found them,
-/// keeping whatever is replaced. `false` when no copy is held. The copy goes
-/// only once everything is back.
+/// keeping whatever is replaced. The copy goes only once all it holds is back.
 ///
 /// Only for a turn that is running, or from [`recover`]: it does not ask
 /// whether anyone has worked on the project since.
-pub fn put_back(root: &Path) -> std::io::Result<bool> {
+pub fn put_back(root: &Path) -> std::io::Result<PutBack> {
     let dir = held_dir(root);
     if !dir.is_dir() {
-        return Ok(false);
+        return Ok(PutBack::NoCopy);
     }
-    let Some((_, copy)) = complete(&dir)? else {
+    let Some((held, copy)) = complete(&dir)? else {
         return Err(std::io::Error::other("the held copy is incomplete"));
     };
     let script = folder::model_script(root);
@@ -225,11 +255,15 @@ pub fn put_back(root: &Path) -> std::io::Result<bool> {
     }
     // a turn that built nothing leaves output/ alone, whatever is in it
     let output = dir.join(OUTPUT_DIR);
-    if versions::build_files_differ(root, &output)? {
+    if held.outputs && versions::build_files_differ(root, &output)? {
         versions::restore_outputs(root, &output, versions::Replace::Everything)?;
     }
     discard(root)?;
-    Ok(true)
+    Ok(if held.outputs {
+        PutBack::All
+    } else {
+        PutBack::ScriptOnly
+    })
 }
 
 /// Settle a turn that never ended, when a project opens.
@@ -258,8 +292,10 @@ fn recover_held(root: &Path) -> std::io::Result<Recovery> {
         discard(root)?;
         Ok(Recovery::Nothing)
     } else if !newer && (untouched || written_is(now.as_deref())) {
-        put_back(root)?;
-        Ok(Recovery::PutBack)
+        Ok(match put_back(root)? {
+            PutBack::ScriptOnly => Recovery::ScriptOnly,
+            PutBack::All | PutBack::NoCopy => Recovery::PutBack,
+        })
     } else {
         Ok(set_aside_held(root)?.map_or(Recovery::Nothing, Recovery::Left))
     }
@@ -303,12 +339,12 @@ mod tests {
     fn a_stopped_turn_leaves_the_script_and_outputs_as_they_were() {
         let dir = project();
         let root = dir.path();
-        assert!(!put_back(root).unwrap(), "no turn");
+        assert_eq!(put_back(root).unwrap(), PutBack::NoCopy, "no turn");
         begin(root).unwrap();
         turn_writes(root, "leg = 77\n");
         std::fs::write(root.join("output/model.stl"), "new").unwrap();
         std::fs::write(root.join("output/plate-2.3mf"), "new").unwrap();
-        assert!(put_back(root).unwrap());
+        assert_eq!(put_back(root).unwrap(), PutBack::All);
         assert_eq!(text(root, "model.py").as_deref(), Some(BEFORE));
         assert_eq!(text(root, "output/model.stl").as_deref(), Some("old"));
         assert!(!root.join("output/plate-2.3mf").exists());
@@ -340,6 +376,34 @@ mod tests {
         ] {
             assert_eq!(std::fs::read_to_string(aside.join(name)).unwrap(), content);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn outputs_that_cannot_be_copied_leave_the_script_held_and_nothing_behind() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = project();
+        let root = dir.path();
+        let part = root.join("output/model.stl");
+        let mode = |mode| std::fs::set_permissions(&part, std::fs::Permissions::from_mode(mode));
+        mode(0o000).unwrap();
+        begin(root).unwrap();
+        mode(0o644).unwrap();
+        assert!(!held_dir(root).join("output").exists());
+        turn_writes(root, "half\n");
+        std::fs::write(&part, "new").unwrap();
+        assert_eq!(put_back(root).unwrap(), PutBack::ScriptOnly);
+        assert_eq!(text(root, "model.py").as_deref(), Some(BEFORE));
+        assert_eq!(text(root, "output/model.stl").as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn a_copy_that_fails_leaves_no_part_of_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        // model.py that cannot be read as a file
+        std::fs::create_dir_all(dir.path().join("model.py")).unwrap();
+        assert!(begin(dir.path()).is_err());
+        assert!(!dir.path().join(".cadstudio/turn.new").exists());
     }
 
     #[test]

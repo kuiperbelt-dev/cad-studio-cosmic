@@ -60,7 +60,7 @@ use engine::project::parameters::{
     ModelParameter, ParameterError, ordered_parameters, set_parameter as rewrite_parameter,
 };
 use engine::project::store::{self, Action, ChatMessage, ProjectMetadata, Role};
-use engine::project::turn_backup::{self, Recovery};
+use engine::project::turn_backup::{self, PutBack, Recovery};
 use engine::project::versions::Replace;
 use engine::project::versions::{self, ProjectVersion};
 use engine::python::env::{EnvState, interpreter_path, venv_dir};
@@ -112,6 +112,9 @@ struct Pipeline {
     /// The turn running in this process, from before its agent starts until
     /// it, and the build after it, are over.
     turn: Option<TurnHold>,
+    /// Held while the copy is made, put back or settled, which takes too long
+    /// to keep the pipeline locked. `quit` waits on it.
+    settling: Arc<Mutex<()>>,
     draft: Option<String>,
     /// The warm builder (a fork-per-build python server with build123d
     /// pre-imported — see [`engine::python::warm`]), started once python
@@ -162,6 +165,7 @@ fn settle_cut_off_turn(root: &Path) -> Option<String> {
     let (text, detail) = match turn_backup::recover(root) {
         Recovery::Nothing => return None,
         Recovery::PutBack => (fl!("stopped-unchanged"), None),
+        Recovery::ScriptOnly => (fl!("stopped-script-only"), None),
         Recovery::Left(copy) => (fl!("cut-off-left"), Some(copy.display().to_string())),
         Recovery::Failed => (fl!("stopped-not-put-back"), None),
     };
@@ -192,26 +196,36 @@ enum Ended {
     NotPutBack(String),
 }
 
+/// The project's settling lock. Taken before the pipeline's, never under it.
+fn settling(pipeline: &Mutex<Pipeline>) -> Arc<Mutex<()>> {
+    let pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(&pipeline.settling)
+}
+
 /// The one place that decides what becomes of the running turn's copy. It
 /// takes the turn, so each is ended once, and a copy no running turn made is
 /// never touched.
 fn end_turn(root: &Path, pipeline: &Mutex<Pipeline>, ending: Ending) -> Ended {
-    // held to the end: quitting comes from the window's thread
-    let mut pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(turn) = pipeline.turn.take() else {
-        return Ended::NoTurn;
-    };
-    let ending = if pipeline.quitting {
-        Ending::Stopped
-    } else {
-        ending
+    let settling = settling(pipeline);
+    let _settling = settling.lock().unwrap_or_else(|e| e.into_inner());
+    // the window draws from the pipeline, so it is not held over the files
+    let (turn, ending) = {
+        let mut pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(turn) = pipeline.turn.take() else {
+            return Ended::NoTurn;
+        };
+        let quitting = pipeline.quitting;
+        (turn, if quitting { Ending::Stopped } else { ending })
     };
     match ending {
         Ending::Done if turn.held => drop(turn_backup::discard(root)),
         Ending::Broke if turn.held => drop(turn_backup::set_aside_held(root)),
         Ending::Stopped if turn.held => match turn_backup::put_back(root) {
-            Ok(true) => return Ended::PutBack,
-            Ok(false) => {}
+            Ok(PutBack::All) => return Ended::PutBack,
+            Ok(PutBack::ScriptOnly) => {
+                return Ended::NotPutBack(fl!("stopped-script-only"));
+            }
+            Ok(PutBack::NoCopy) => {}
             Err(_) => return Ended::NotPutBack(fl!("stopped-not-put-back")),
         },
         Ending::Stopped => {
@@ -299,6 +313,7 @@ impl Pipeline {
             sheet_requested: false,
             quitting: false,
             turn: None,
+            settling: Arc::default(),
             draft: None,
             warm: None,
             warm_starting: false,
@@ -867,7 +882,11 @@ impl Bridge {
                 Ended::NotPutBack(text) => note(&bridge.root, text, None),
                 Ended::AsItIs => {}
                 // a copy left over from earlier: only if nothing was done since
-                Ended::NoTurn => drop(settle_cut_off_turn(&bridge.root)),
+                Ended::NoTurn => {
+                    let settling = settling(&bridge.pipeline);
+                    let _settling = settling.lock().unwrap_or_else(|e| e.into_inner());
+                    settle_cut_off_turn(&bridge.root);
+                }
             }
         }
     }
@@ -1403,19 +1422,11 @@ impl Drive {
             references: references.clone(),
             images,
         };
-        // a copy left by an earlier turn is settled by its own rules first
-        settle_cut_off_turn(&self.root);
-        self.script_before = std::fs::read(folder::model_script(&self.root)).ok();
-        {
-            let mut pipeline = self.pipeline();
-            // the app is going: nothing new starts
-            if pipeline.quitting {
-                return Phase::Idle;
-            }
-            pipeline.turn = Some(TurnHold {
-                held: turn_backup::begin(&self.root).is_ok(),
-                script_before: self.script_before.clone(),
-            });
+        // busy from here: the copy below can take a while
+        let kind = session.turn_settings().agent_kind();
+        self.pipeline().begin_turn(kind);
+        if !self.hold_copy() {
+            return Phase::Idle;
         }
         let handle = session.send(&self.root, &request);
         self.answerer = Some(handle.answerer());
@@ -1443,6 +1454,31 @@ impl Drive {
             engine,
         });
         Phase::Running { handle, transcript }
+    }
+
+    /// Make the turn's copy; `false` when the app is going and nothing new
+    /// may start.
+    fn hold_copy(&mut self) -> bool {
+        let settling = settling(&self.pipeline);
+        let _settling = settling.lock().unwrap_or_else(|e| e.into_inner());
+        if self.pipeline().quitting {
+            return false;
+        }
+        // a copy left by an earlier turn is settled by its own rules first
+        settle_cut_off_turn(&self.root);
+        self.script_before = std::fs::read(folder::model_script(&self.root)).ok();
+        let held = turn_backup::begin(&self.root).is_ok();
+        let mut pipeline = self.pipeline();
+        if pipeline.quitting {
+            drop(pipeline);
+            let _ = turn_backup::discard(&self.root);
+            return false;
+        }
+        pipeline.turn = Some(TurnHold {
+            held,
+            script_before: self.script_before.clone(),
+        });
+        true
     }
 
     fn save_transcript(&self, transcript: &ChatState) {

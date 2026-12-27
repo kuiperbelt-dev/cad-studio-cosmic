@@ -569,6 +569,7 @@ not-built-open = Ouvrir la version précédente dans le trancheur ?
 not-built-open-go = Ouvrir
 stopped-unchanged = Arrêté. Votre pièce est inchangée.
 stopped-not-put-back = Arrêté. Votre pièce n’a pas pu être rétablie. Une copie a été conservée.
+stopped-script-only = Arrêté. model.py est comme avant. output/ n’a pas pu être copié et reste tel quel.
 stopped-changed = Arrêté. Votre pièce a été modifiée et n’a pas pu être rétablie.
 cut-off-left = Le dernier message n’a pas abouti. model.py a changé depuis et reste tel quel.
 close-title = Travail en cours
