@@ -448,7 +448,11 @@ impl Application for CadStudio {
             Message::WindowMenu(id) => cosmic::iced::window::show_system_menu(id),
             Message::WindowOpened(id) => {
                 let listen = window::run(id, crate::raise::listen).discard();
-                // a kept message can be sent with Return straight away
+                // a kept message can be sent with Return straight away, unless
+                // a sheet is up and Return is its button's
+                if sheet_up(self) {
+                    return listen;
+                }
                 match self.windows.get(&id) {
                     Some(WindowKind::Project(project)) if project.has_draft() => Task::batch([
                         listen,
