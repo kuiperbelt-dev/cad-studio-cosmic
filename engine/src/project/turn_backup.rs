@@ -5,8 +5,8 @@
 //! .cadstudio/turn/held.json  what the copy belongs to
 //! .cadstudio/turn/model.py   the copy (absent when the turn found none)
 //! .cadstudio/turn/written    hash of model.py as the turn last wrote it
-//! .cadstudio/turn/output/    output/, when no version holds it
-//! .cadstudio/replaced/       scripts that are no longer model.py
+//! .cadstudio/turn/output/    output/ as the turn found it
+//! .cadstudio/replaced/       scripts and outputs that were replaced
 //! ```
 //!
 //! `turn/` appears complete or not at all. At a later open the copy is put
@@ -80,6 +80,18 @@ fn newest_version(root: &Path) -> Option<i64> {
     versions::load_versions(root).last().map(|v| v.number)
 }
 
+fn sync_tree(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            sync_tree(&entry.path())?;
+        } else {
+            std::fs::File::open(entry.path())?.sync_all()?;
+        }
+    }
+    sync_dir(dir)
+}
+
 /// A turn is about to run. A copy still held from before moves to
 /// `replaced/`.
 pub fn begin(root: &Path) -> std::io::Result<()> {
@@ -93,18 +105,13 @@ pub fn begin(root: &Path) -> std::io::Result<()> {
     if let Some(script) = &script {
         atomic_write(&folder::model_script(&new), script)?;
     }
-    let version = store::load_metadata_or_new(root).current_version;
-    let recorded = version.is_some_and(|number| {
-        let copy = folder::model_script(&folder::version_dir(root, number));
-        script.is_some() && read(&copy).ok().flatten() == script
-    });
-    if !recorded {
-        let output = new.join(OUTPUT_DIR);
-        std::fs::create_dir_all(&output)?;
-        if folder::output_dir(root).is_dir() {
-            versions::copy_tree(&folder::output_dir(root), &output)?;
-        }
+    let output = new.join(OUTPUT_DIR);
+    std::fs::create_dir_all(&output)?;
+    if folder::output_dir(root).is_dir() {
+        versions::copy_tree(&folder::output_dir(root), &output)?;
+        sync_tree(&output)?;
     }
+    let version = store::load_metadata_or_new(root).current_version;
     let held = Held {
         script: script.as_deref().map(hash),
         version,
@@ -188,14 +195,17 @@ fn complete(dir: &Path) -> std::io::Result<Option<(Held, Option<Vec<u8>>)>> {
 }
 
 /// Put model.py and output/ back as the turn that just ended found them,
-/// keeping the replaced script. `false` when no copy is held. The copy goes
+/// keeping whatever is replaced. `false` when no copy is held. The copy goes
 /// only once everything is back.
+///
+/// Only for a turn that is running, or from [`recover`]: it does not ask
+/// whether anyone has worked on the project since.
 pub fn put_back(root: &Path) -> std::io::Result<bool> {
     let dir = held_dir(root);
     if !dir.is_dir() {
         return Ok(false);
     }
-    let Some((held, copy)) = complete(&dir)? else {
+    let Some((_, copy)) = complete(&dir)? else {
         return Err(std::io::Error::other("the held copy is incomplete"));
     };
     let script = folder::model_script(root);
@@ -213,14 +223,10 @@ pub fn put_back(root: &Path) -> std::io::Result<bool> {
             return Err(std::io::Error::other("model.py did not take the copy"));
         }
     }
-    let mut source = dir.join(OUTPUT_DIR);
-    if !source.is_dir()
-        && let Some(number) = held.version
-    {
-        source = folder::output_dir(&folder::version_dir(root, number));
-    }
-    if source.is_dir() {
-        versions::replace_outputs(root, &source)?;
+    // a turn that built nothing leaves output/ alone, whatever is in it
+    let output = dir.join(OUTPUT_DIR);
+    if versions::build_files_differ(root, &output)? {
+        versions::restore_outputs(root, &output, versions::Replace::Everything)?;
     }
     discard(root)?;
     Ok(true)
@@ -287,7 +293,9 @@ mod tests {
             return Vec::new();
         };
         entries
-            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+            .map(|e| e.unwrap().path())
+            .filter(|path| path.is_file())
+            .map(|path| std::fs::read_to_string(path).unwrap())
             .collect()
     }
 
@@ -306,6 +314,32 @@ mod tests {
         assert!(!root.join("output/plate-2.3mf").exists());
         assert_eq!(replaced(root), ["leg = 77\n"]);
         assert!(!held_dir(root).exists());
+    }
+
+    #[test]
+    fn what_a_stop_replaces_in_output_is_kept_under_its_name() {
+        let dir = project();
+        let root = dir.path();
+        std::fs::write(root.join("output/notes.3mf"), "mine").unwrap();
+        begin(root).unwrap();
+        std::fs::write(root.join("output/model.stl"), "new").unwrap();
+        std::fs::write(root.join("output/notes.3mf"), "changed").unwrap();
+        std::fs::write(root.join("output/extra.3mf"), "added").unwrap();
+        put_back(root).unwrap();
+        assert_eq!(text(root, "output/notes.3mf").as_deref(), Some("mine"));
+        assert!(!root.join("output/extra.3mf").exists());
+        let aside = std::fs::read_dir(replaced_dir(root))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|path| path.is_dir())
+            .unwrap();
+        for (name, content) in [
+            ("model.stl", "new"),
+            ("notes.3mf", "changed"),
+            ("extra.3mf", "added"),
+        ] {
+            assert_eq!(std::fs::read_to_string(aside.join(name)).unwrap(), content);
+        }
     }
 
     #[test]

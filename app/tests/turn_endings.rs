@@ -239,3 +239,127 @@ async fn a_value_written_but_not_built_is_marked() {
     assert_eq!(script(&root).as_deref(), Some("wall = 9\nheight = 10\n"));
     assert_eq!(bridge.not_built(), Some(1));
 }
+
+async fn with_a_version(root: &Path) -> (Bridge, UnboundedReceiver<Message>) {
+    fakes(root);
+    let (mut bridge, mut messages) = open(root);
+    bridge.start_build(None).unwrap();
+    until(&mut messages, built).await;
+    (bridge, messages)
+}
+
+/// A message whose stop cannot put the part back: its copy stays held.
+async fn leave_a_copy_behind(
+    root: &Path,
+    bridge: &Bridge,
+    messages: &mut UnboundedReceiver<Message>,
+) {
+    std::fs::write(root.join(".cadstudio/replaced"), "in the way").unwrap();
+    bridge.enqueue("longer".into(), vec![]).unwrap();
+    until(messages, tool).await;
+    std::fs::write(root.join("model.py"), "half\n").unwrap();
+    bridge.cancel();
+    until(messages, finished).await;
+}
+
+#[tokio::test]
+async fn an_idle_quit_does_not_undo_later_work() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    let (mut bridge, mut messages) = with_a_version(&root).await;
+    leave_a_copy_behind(&root, &bridge, &mut messages).await;
+    std::fs::remove_file(root.join(".cadstudio/replaced")).unwrap();
+    std::fs::write(root.join("model.py"), "wall = 7\nheight = 70\n").unwrap();
+    bridge.start_build(None).unwrap();
+    until(&mut messages, built).await;
+    Bridge::quit([&bridge]);
+    assert_eq!(script(&root).as_deref(), Some("wall = 7\nheight = 70\n"));
+}
+
+#[tokio::test]
+async fn a_turn_without_a_copy_does_not_put_an_older_one_back() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    let (bridge, mut messages) = with_a_version(&root).await;
+    leave_a_copy_behind(&root, &bridge, &mut messages).await;
+    std::fs::write(root.join("model.py"), "wall = 7\nheight = 70\n").unwrap();
+    bridge.enqueue("more".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    std::fs::remove_file(root.join(".cadstudio/replaced")).unwrap();
+    std::fs::write(root.join("model.py"), "half again\n").unwrap();
+    bridge.cancel();
+    until(&mut messages, finished).await;
+    assert_eq!(script(&root).as_deref(), Some("half again\n"));
+    let text = bridge.activity().text();
+    assert!(text.contains("couldn’t be put back"), "{text}");
+}
+
+/// As at logout: the agent is gone before the app hears it has to go.
+#[tokio::test]
+async fn quit_after_the_agent_ended_first_puts_the_script_back() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    let (bridge, mut messages) = open(&root);
+    bridge.enqueue("longer".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    std::fs::write(root.join("model.py"), "half\n").unwrap();
+    engine::processes::terminate_all();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    Bridge::quit([&bridge]);
+    assert_eq!(script(&root).as_deref(), Some(BEFORE));
+}
+
+#[tokio::test]
+async fn stop_keeps_what_was_in_output_when_the_turn_built_nothing() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    let (bridge, mut messages) = with_a_version(&root).await;
+    // saved by the person, and a part no version has
+    std::fs::write(root.join("output/my print.3mf"), "mine").unwrap();
+    std::fs::write(root.join("output/model.stl"), "newer part").unwrap();
+    bridge.enqueue("what is this?".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    std::fs::write(root.join("output/saved meanwhile.3mf"), "also mine").unwrap();
+    bridge.cancel();
+    until(&mut messages, finished).await;
+    for (name, content) in [
+        ("my print.3mf", "mine"),
+        ("model.stl", "newer part"),
+        ("saved meanwhile.3mf", "also mine"),
+    ] {
+        let now = std::fs::read_to_string(root.join("output").join(name)).unwrap();
+        assert_eq!(now, content);
+    }
+}
+
+#[tokio::test]
+async fn a_failed_build_keeps_a_file_the_person_put_in_output() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    let (mut bridge, mut messages) = with_a_version(&root).await;
+    std::fs::write(root.join("output/my print.3mf"), "mine").unwrap();
+    // SAFETY: this test holds ENV_LOCK.
+    unsafe { std::env::set_var("CAD_FAKE_PY_MODE", "fail") };
+    bridge.set_parameter("wall", 9.0).unwrap();
+    until(&mut messages, built).await;
+    assert!(root.join("output/my print.3mf").exists());
+}
+
+#[tokio::test]
+async fn a_chat_of_bytes_that_are_not_text_is_moved_aside() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    let chat = root.join(".cadstudio/chat.json");
+    std::fs::write(&chat, b"[{\"id\": \xff\xfe\x80").unwrap();
+    let (bridge, mut messages) = open(&root);
+    assert!(root.join(".cadstudio/chat.json.damaged").exists());
+    bridge.enqueue("a hook".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    bridge.cancel();
+    until(&mut messages, finished).await;
+    let rows = load_chat(&root).unwrap();
+    assert!(rows.iter().any(|row| row.text == "a hook"));
+    assert!(rows[0].text.contains("can’t be read"), "{}", rows[0].text);
+}

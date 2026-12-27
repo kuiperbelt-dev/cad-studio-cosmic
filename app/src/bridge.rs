@@ -61,6 +61,7 @@ use engine::project::parameters::{
 };
 use engine::project::store::{self, Action, ChatMessage, ProjectMetadata, Role};
 use engine::project::turn_backup::{self, Recovery};
+use engine::project::versions::Replace;
 use engine::project::versions::{self, ProjectVersion};
 use engine::python::env::{EnvState, interpreter_path, venv_dir};
 use engine::python::model::{BuildEvent, BuildHandle, BuildOutcome, run_model};
@@ -108,6 +109,9 @@ struct Pipeline {
     sheet_requested: bool,
     /// The app is going: whatever ends now was stopped.
     quitting: bool,
+    /// The turn running in this process, from before its agent starts until
+    /// it, and the build after it, are over.
+    turn: Option<TurnHold>,
     draft: Option<String>,
     /// The warm builder (a fork-per-build python server with build123d
     /// pre-imported — see [`engine::python::warm`]), started once python
@@ -122,6 +126,14 @@ struct Pipeline {
     comparison_parameters: BTreeMap<String, f64>,
 }
 
+/// What the running turn can be undone with.
+struct TurnHold {
+    /// A copy was made for this turn; without it nothing is put back.
+    held: bool,
+    /// model.py as the turn found it.
+    script_before: Option<Vec<u8>>,
+}
+
 /// The version the project is at, when the history holds it.
 fn current_version(root: &Path, versions: &[ProjectVersion]) -> Option<i64> {
     let current = store::load_metadata_or_new(root).current_version;
@@ -132,6 +144,16 @@ fn current_version(root: &Path, versions: &[ProjectVersion]) -> Option<i64> {
 fn unbuilt(root: &Path, versions: &[ProjectVersion]) -> bool {
     let current = current_version(root, versions);
     current.is_some() && versions::has_changes(root, versions, current)
+}
+
+/// Put the current version's build files back in output/; what was there
+/// is kept. `false` when there is no such version or it could not be done.
+fn last_good_outputs(root: &Path, versions: &[ProjectVersion]) -> bool {
+    let Some(number) = current_version(root, versions) else {
+        return false;
+    };
+    let outputs = folder::output_dir(&folder::version_dir(root, number));
+    outputs.is_dir() && versions::restore_outputs(root, &outputs, Replace::BuildFiles).is_ok()
 }
 
 /// Settle a turn that never ended (the app closed or died under it) and say
@@ -159,28 +181,47 @@ enum Ending {
     Stopped,
 }
 
-/// The one place that decides what becomes of the held copy. `true` when a
-/// held part was put back; the error is what to say when a stop could not.
-fn end_turn(root: &Path, ending: Ending, script_before: Option<&[u8]>) -> Result<bool, String> {
-    // quitting settles from the window's thread while the driver still runs
-    static ENDING: Mutex<()> = Mutex::new(());
-    let _ending = ENDING.lock().unwrap_or_else(|e| e.into_inner());
+/// What [`end_turn`] did.
+enum Ended {
+    /// No turn was running here, or it had been ended already.
+    NoTurn,
+    /// Nothing was put back.
+    AsItIs,
+    PutBack,
+    /// A stop could not put the part back; what to say.
+    NotPutBack(String),
+}
+
+/// The one place that decides what becomes of the running turn's copy. It
+/// takes the turn, so each is ended once, and a copy no running turn made is
+/// never touched.
+fn end_turn(root: &Path, pipeline: &Mutex<Pipeline>, ending: Ending) -> Ended {
+    // held to the end: quitting comes from the window's thread
+    let mut pipeline = pipeline.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(turn) = pipeline.turn.take() else {
+        return Ended::NoTurn;
+    };
+    let ending = if pipeline.quitting {
+        Ending::Stopped
+    } else {
+        ending
+    };
     match ending {
-        Ending::Done => drop(turn_backup::discard(root)),
-        Ending::Broke => drop(turn_backup::set_aside_held(root)),
-        Ending::Stopped => match turn_backup::put_back(root) {
-            Ok(true) => return Ok(true),
-            // no copy could be made when the turn began
-            Ok(false) => {
-                let now = std::fs::read(folder::model_script(root)).ok();
-                if script_before.is_some() && now.as_deref() != script_before {
-                    return Err(fl!("stopped-changed"));
-                }
-            }
-            Err(_) => return Err(fl!("stopped-not-put-back")),
+        Ending::Done if turn.held => drop(turn_backup::discard(root)),
+        Ending::Broke if turn.held => drop(turn_backup::set_aside_held(root)),
+        Ending::Stopped if turn.held => match turn_backup::put_back(root) {
+            Ok(true) => return Ended::PutBack,
+            Ok(false) => {}
+            Err(_) => return Ended::NotPutBack(fl!("stopped-not-put-back")),
         },
+        Ending::Stopped => {
+            if std::fs::read(folder::model_script(root)).ok() != turn.script_before {
+                return Ended::NotPutBack(fl!("stopped-changed"));
+            }
+        }
+        Ending::Done | Ending::Broke => {}
     }
-    Ok(false)
+    Ended::AsItIs
 }
 
 /// A line of the app's own at the end of the stored chat.
@@ -257,6 +298,7 @@ impl Pipeline {
             missing_outputs: Vec::new(),
             sheet_requested: false,
             quitting: false,
+            turn: None,
             draft: None,
             warm: None,
             warm_starting: false,
@@ -312,6 +354,10 @@ const QUEUE_DELAY: Duration = Duration::from_secs(1);
 
 /// How long quitting waits for a signalled child before killing it.
 const QUIT_GRACE: Duration = Duration::from_millis(500);
+
+/// How long a failed turn that changed model.py waits for the app to be told
+/// to go.
+const LOGOUT_GRACE: Duration = Duration::from_millis(500);
 
 /// How long a dropped bridge waits for its stopped agent to fall silent.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -816,10 +862,12 @@ impl Bridge {
         for bridge in bridges {
             // nothing can be shown any more: a failed put-back keeps the
             // copy, and the next open says so
-            match end_turn(&bridge.root, Ending::Stopped, None) {
-                Ok(true) => note(&bridge.root, fl!("stopped-unchanged"), None),
-                Ok(false) => {}
-                Err(text) => note(&bridge.root, text, None),
+            match end_turn(&bridge.root, &bridge.pipeline, Ending::Stopped) {
+                Ended::PutBack => note(&bridge.root, fl!("stopped-unchanged"), None),
+                Ended::NotPutBack(text) => note(&bridge.root, text, None),
+                Ended::AsItIs => {}
+                // a copy left over from earlier: only if nothing was done since
+                Ended::NoTurn => drop(settle_cut_off_turn(&bridge.root)),
             }
         }
     }
@@ -889,6 +937,15 @@ impl Bridge {
             self.pipeline().unbuilt = stale;
         }
         self.not_built()
+    }
+
+    /// Before the slicer gets "the version before it": output/ may hold a
+    /// half-written build, left by another release of this app.
+    pub fn restore_last_good_outputs(&self) {
+        let versions = self.pipeline().versions.clone();
+        if self.not_built().is_some() {
+            last_good_outputs(&self.root, &versions);
+        }
     }
 
     /// Ask the agent to fix a script that does not build: with the error it
@@ -1097,8 +1154,6 @@ struct Drive {
     interpreter: PathBuf,
     /// model.py as the running turn found it.
     script_before: Option<Vec<u8>>,
-    /// The build being drained belongs to a turn whose copy is still held.
-    turn_building: bool,
     /// The bridge handle is gone: nobody sees how this ends.
     closing_down: bool,
     /// chat.json could not be read when the turn began: nothing of this turn
@@ -1132,7 +1187,6 @@ impl Drive {
             interpreter: default_interpreter(),
             follow_up: None,
             script_before: None,
-            turn_building: false,
             closing_down: false,
             chat_unsaved: false,
             answerer: None,
@@ -1203,9 +1257,7 @@ impl Drive {
                     match end {
                         BuildEnd::Shutdown => {
                             self.closing_down = true;
-                            if self.turn_building {
-                                let _ = self.end_turn(Ending::Stopped);
-                            }
+                            let _ = self.end_turn(Ending::Stopped);
                             return shutdown();
                         }
                         _ => self.finish_build(end, version_prompt),
@@ -1351,8 +1403,20 @@ impl Drive {
             references: references.clone(),
             images,
         };
+        // a copy left by an earlier turn is settled by its own rules first
+        settle_cut_off_turn(&self.root);
         self.script_before = std::fs::read(folder::model_script(&self.root)).ok();
-        let _ = turn_backup::begin(&self.root);
+        {
+            let mut pipeline = self.pipeline();
+            // the app is going: nothing new starts
+            if pipeline.quitting {
+                return Phase::Idle;
+            }
+            pipeline.turn = Some(TurnHold {
+                held: turn_backup::begin(&self.root).is_ok(),
+                script_before: self.script_before.clone(),
+            });
+        }
         let handle = session.send(&self.root, &request);
         self.answerer = Some(handle.answerer());
         let engine = handle.engine();
@@ -1387,23 +1451,37 @@ impl Drive {
         }
     }
 
-    /// [`end_turn`] for the running turn. A stop that could not put the part
-    /// back is said in the chat, and so is one nobody is there to see.
-    fn end_turn(&mut self, ending: Ending) -> Result<(), String> {
-        let quitting = self.pipeline().quitting;
-        let ending = if quitting { Ending::Stopped } else { ending };
-        self.turn_building = false;
-        match end_turn(&self.root, ending, self.script_before.as_deref()) {
-            Ok(put_back) => {
-                if put_back && (quitting || self.closing_down) {
+    /// [`end_turn`] for the running turn; `None` when there is none. A stop
+    /// that could not put the part back is said in the chat, and so is one
+    /// nobody is there to see.
+    fn end_turn(&mut self, ending: Ending) -> Option<Result<(), String>> {
+        let unseen = self.closing_down || self.pipeline().quitting;
+        match end_turn(&self.root, &self.pipeline, ending) {
+            Ended::NoTurn => None,
+            Ended::AsItIs => Some(Ok(())),
+            Ended::PutBack => {
+                if unseen {
                     note(&self.root, fl!("stopped-unchanged"), None);
                 }
-                Ok(())
+                Some(Ok(()))
             }
-            Err(text) => {
+            Ended::NotPutBack(text) => {
                 note(&self.root, text.clone(), None);
-                Err(text)
+                Some(Err(text))
             }
+        }
+    }
+
+    /// An agent that fails may have been signalled together with the app, at
+    /// logout: give the quit a moment to arrive and put the part back.
+    async fn wait_for_a_quit(&self) {
+        let before = self
+            .pipeline()
+            .turn
+            .as_ref()
+            .map(|turn| turn.script_before.clone());
+        if before.is_some_and(|b| std::fs::read(folder::model_script(&self.root)).ok() != b) {
+            tokio::time::sleep(LOGOUT_GRACE).await;
         }
     }
 
@@ -1481,6 +1559,7 @@ impl Drive {
                     event = events.recv() => match event {
                         Some(event) => event,
                         None => {
+                            self.wait_for_a_quit().await;
                             self.close_open_turn(&mut transcript, Ending::Broke);
                             return TurnEnd::Closed;
                         }
@@ -1504,6 +1583,7 @@ impl Drive {
                     },
                 },
                 Err(TryRecvError::Disconnected) => {
+                    self.wait_for_a_quit().await;
                     self.close_open_turn(&mut transcript, Ending::Broke);
                     return TurnEnd::Closed;
                 }
@@ -1525,7 +1605,6 @@ impl Drive {
                 // agentDidFinish saves before the UI hears)
                 self.save_transcript(&transcript);
                 let record_prompt = if succeeded && self.build_after_turn(&transcript) {
-                    self.turn_building = true;
                     None
                 } else if succeeded {
                     let _ = self.end_turn(Ending::Done);
@@ -1536,15 +1615,18 @@ impl Drive {
                     } else {
                         Ending::Broke
                     };
+                    if ending == Ending::Broke {
+                        self.wait_for_a_quit().await;
+                    }
                     let ended = self.end_turn(ending);
                     self.refresh_unbuilt();
                     self.show_last_good_part();
                     self.pipeline().parameters = refresh_parameters(&self.root);
                     self.pipeline().activity = match ended {
-                        Ok(()) => {
+                        None | Some(Ok(())) => {
                             activity::next(Signal::TurnFinished(outcome), false, transcript.engine)
                         }
-                        Err(text) => Activity::Failed(text),
+                        Some(Err(text)) => Activity::Failed(text),
                     };
                     None
                 };
@@ -1629,12 +1711,10 @@ impl Drive {
         };
         let succeeded = matches!(outcome, BuildOutcome::Success);
         // the build after a turn is the turn's last step
-        let ended = self.turn_building.then(|| {
-            self.end_turn(match (&outcome, closed) {
-                (BuildOutcome::Interrupted, _) => Ending::Stopped,
-                (_, true) => Ending::Broke,
-                _ => Ending::Done,
-            })
+        let ended = self.end_turn(match (&outcome, closed) {
+            (BuildOutcome::Interrupted, _) => Ending::Stopped,
+            (_, true) => Ending::Broke,
+            _ => Ending::Done,
         });
         {
             let mut pipeline = self.pipeline();
@@ -1756,11 +1836,7 @@ impl Drive {
             let pipeline = self.pipeline();
             (pipeline.unbuilt, pipeline.versions.clone())
         };
-        let Some(number) = current_version(&self.root, &versions).filter(|_| unbuilt) else {
-            return;
-        };
-        let outputs = folder::output_dir(&folder::version_dir(&self.root, number));
-        if outputs.is_dir() && versions::replace_outputs(&self.root, &outputs).is_ok() {
+        if unbuilt && last_good_outputs(&self.root, &versions) {
             self.pipeline().parameters = refresh_parameters(&self.root);
         }
     }
@@ -2358,6 +2434,10 @@ mod tests {
 
         let transcript = ChatState::new(vec![tool_row("t1")]);
         engine::project::turn_backup::begin(&root).unwrap();
+        drive.pipeline().turn = Some(TurnHold {
+            held: true,
+            script_before: None,
+        });
         let end = drive.drain_turn(&mut ev_rx, || {}, transcript).await;
         assert_eq!(end, TurnEnd::Closed);
         assert!(

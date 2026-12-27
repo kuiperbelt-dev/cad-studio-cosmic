@@ -8,8 +8,8 @@
 //! source is the only value that stays truthful.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
 use crate::project::folder::{self, CHAT_FILE, MODEL_SCRIPT, OUTPUT_DIR, version_dir};
@@ -123,7 +123,7 @@ pub fn restore(project_root: &Path, version: &ProjectVersion) -> Result<(), Vers
 
 /// Make `output/` hold what `source` holds; no `source` leaves it empty. The
 /// copy is made beside it first, so a failure leaves `output/` as it was.
-pub fn replace_outputs(project_root: &Path, source: &Path) -> std::io::Result<()> {
+fn replace_outputs(project_root: &Path, source: &Path) -> std::io::Result<()> {
     let support = folder::support_dir(project_root);
     let new = support.join("output.new");
     remove_path(&new)?;
@@ -142,6 +142,101 @@ pub fn replace_outputs(project_root: &Path, source: &Path) -> std::io::Result<()
         std::fs::rename(entry.path(), output.join(entry.file_name()))?;
     }
     std::fs::remove_dir(new)
+}
+
+/// Which files of output/ [`restore_outputs`] makes equal to its source.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Replace {
+    /// Every file: for undoing a turn that built.
+    Everything,
+    /// The files a build writes under the app's own names; anything else is
+    /// the person's and stays.
+    BuildFiles,
+}
+
+/// Whether a path under output/ is one of the files a build writes.
+fn is_build_file(path: &Path) -> bool {
+    let Some(name) = path.to_str() else {
+        return false;
+    };
+    [
+        folder::MODEL_3MF,
+        folder::MODEL_STL,
+        folder::MODEL_STEP,
+        folder::MANIFEST,
+        folder::ANIMATION,
+    ]
+    .contains(&name)
+        || folder::plate_number(name).is_some()
+        || (name.starts_with("schematic") && !name.contains('/'))
+}
+
+/// Every file under `dir`, as a path relative to it. No `dir`, no files.
+fn files_under(dir: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
+    fn walk(dir: &Path, under: &Path, found: &mut BTreeSet<PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir.join(under))? {
+            let entry = entry?;
+            let path = under.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                walk(dir, &path, found)?;
+            } else {
+                found.insert(path);
+            }
+        }
+        Ok(())
+    }
+    let mut found = BTreeSet::new();
+    if dir.is_dir() {
+        walk(dir, Path::new(""), &mut found)?;
+    }
+    Ok(found)
+}
+
+fn same_content(a: &Path, b: &Path) -> std::io::Result<bool> {
+    Ok(a.is_file() && b.is_file() && std::fs::read(a)? == std::fs::read(b)?)
+}
+
+/// Whether any file a build writes differs between output/ and `source`.
+pub(super) fn build_files_differ(project_root: &Path, source: &Path) -> std::io::Result<bool> {
+    let output = folder::output_dir(project_root);
+    for path in files_under(&output)?.union(&files_under(source)?) {
+        if is_build_file(path) && !same_content(&output.join(path), &source.join(path))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Make output/ match `source` for the files `replace` names. Nothing is
+/// deleted: a file that is extra or different moves to
+/// `.cadstudio/replaced/output-<time>/` under its own name.
+pub fn restore_outputs(
+    project_root: &Path,
+    source: &Path,
+    replace: Replace,
+) -> std::io::Result<()> {
+    let output = folder::output_dir(project_root);
+    let stamp = OffsetDateTime::now_utc().unix_timestamp_nanos();
+    let aside = folder::support_dir(project_root).join(format!("replaced/output-{stamp}"));
+    let wanted = files_under(source)?;
+    for path in files_under(&output)?.union(&wanted) {
+        if replace == Replace::BuildFiles && !is_build_file(path) {
+            continue;
+        }
+        let now = output.join(path);
+        if same_content(&now, &source.join(path))? {
+            continue;
+        }
+        if now.is_file() {
+            let kept = aside.join(path);
+            std::fs::create_dir_all(kept.parent().unwrap_or(&aside))?;
+            std::fs::rename(&now, kept)?;
+        }
+        if wanted.contains(path) {
+            atomic_write(&now, &std::fs::read(source.join(path))?)?;
+        }
+    }
+    Ok(())
 }
 
 fn keep_unrecorded_script(project_root: &Path) -> std::io::Result<()> {

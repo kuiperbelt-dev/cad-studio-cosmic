@@ -1599,7 +1599,10 @@ impl ProjectWindow {
         }
         match command {
             Command::Export => self.choose_export(),
-            _ => self.open_in_slicer(),
+            _ => {
+                self.bridge.restore_last_good_outputs();
+                self.open_in_slicer()
+            }
         }
     }
 
