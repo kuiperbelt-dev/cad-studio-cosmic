@@ -160,6 +160,8 @@ You can keep typing. Messages sent during a turn are queued and go out together 
 Remove a queued message with its cross.
 
 To stop, click the stop button, or press Escape or Ctrl+period. Your part is left as it was before the message.
+If CAD Studio dies mid-message, the next open puts the part back, unless `model.py` or the versions have
+changed since. Scripts that were replaced are in `.cadstudio/replaced/`.
 Stopping, or an error, holds the queue: click
 **Send now**, or type the next message and the queued ones go with it.
 

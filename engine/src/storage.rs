@@ -47,6 +47,11 @@ pub fn atomic_write_if(
     written
 }
 
+/// Make the renames and removals in `dir` durable.
+pub fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
+}
+
 /// The `cad-studio` directories: `~/.config/cad-studio` and
 /// `~/.local/share/cad-studio` on Linux, `~/Library/Application
 /// Support/cad-studio` for both on macOS (upstream's own choice there).

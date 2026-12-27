@@ -255,6 +255,26 @@ pub fn terminate_all() -> Vec<u32> {
     terminate_all_at(&path)
 }
 
+/// Wait up to `grace` for children [`terminate_all`] signalled, then kill
+/// those still there.
+pub fn finish_off(pids: &[u32], grace: Duration) {
+    let started = std::time::Instant::now();
+    // a child that has exited and waits to be reaped counts as gone
+    let running = |pid: u32| {
+        fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|stat| !stat.rsplit(") ").next().is_some_and(|s| s.starts_with('Z')))
+    };
+    while pids.iter().any(|pid| running(*pid)) {
+        if started.elapsed() >= grace {
+            for pid in pids.iter().filter(|pid| running(**pid)) {
+                let _ = signal(*pid, "-KILL");
+            }
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// [`terminate_all`] against an explicit registry file.
 pub fn terminate_all_at(path: &Path) -> Vec<u32> {
     let me = std::process::id();

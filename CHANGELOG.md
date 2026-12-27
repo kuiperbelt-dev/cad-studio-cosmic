@@ -5,9 +5,9 @@
 - Install on first start works on a computer without uv or Python 3.10 to 3.13, such as a new Ubuntu or Pop!_OS 26.04. CAD Studio downloads what it needs into its own folder.
 - A value typed in Parameters is built on Return and when you leave the field. Escape drops it. Return in other fields no longer goes to the chat box.
 - A change that does not build no longer gets a green tick or a version. The part shown says it is the last one that worked, and Export and Open in Slicer ask first.
-- Stop leaves your part as it was before the message. Closing a project that is still working asks first.
+- Stop, closing and quitting leave your part as it was before the message. If CAD Studio dies mid-message, the next open puts the part back, unless it was changed since. Closing a project that is still working asks first.
 - A conversation that cannot be read is kept as a file and no longer written over.
-- Going back to a version changes the part and leaves the conversation whole.
+- Going back to a version changes the part and leaves the conversation whole. If it fails, your script stays.
 - A message you have typed but not sent is still there after closing the project.
 - When Claude Code is not installed and Codex is, or the other way around, CAD Studio uses the one that is there. The missing-program sheet says which account you need and leads to other AI programs.
 - Open in Slicer says when no slicer is installed, and leads to COSMIC Store or the file. Programs that only preview 3MF files no longer count as a slicer.

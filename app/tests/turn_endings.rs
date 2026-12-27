@@ -1,0 +1,200 @@
+//! What becomes of model.py however a turn ends: stopped, quit, cut off, or
+//! over with the put-back failing. The agent and the interpreter are fakes.
+
+use app::bridge::{Bridge, Message};
+use cosmic::iced::futures::StreamExt;
+use cosmic::iced::futures::channel::mpsc::UnboundedReceiver;
+use engine::agent::session::EngineEvent;
+use engine::project::store::{self, load_chat};
+use engine::project::{turn_backup, versions};
+use engine::settings::Settings;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+static ENV_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
+const BEFORE: &str = "wall = 2\nheight = 10\n";
+
+fn fixture(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../fixtures")
+        .join(path)
+}
+
+fn project() -> PathBuf {
+    let root = std::env::temp_dir().join(format!("cad-end-{}", uuid::Uuid::new_v4()));
+    store::create_project(
+        root.parent().unwrap(),
+        root.file_name().unwrap().to_str().unwrap(),
+    )
+    .unwrap();
+    std::fs::write(root.join("model.py"), BEFORE).unwrap();
+    root
+}
+
+fn script(root: &Path) -> Option<String> {
+    std::fs::read_to_string(root.join("model.py")).ok()
+}
+
+/// The fakes, with an agent that parks mid-tool.
+fn fakes(root: &Path) {
+    let tool_use = std::fs::read_to_string(fixture("fake-agent/scenarios/tool-use.jsonl")).unwrap();
+    let result = tool_use.find("{\"type\":\"user\"").expect("a tool result");
+    let (opening, rest) = tool_use.split_at(result);
+    let scenario = root.join("scenario.jsonl");
+    std::fs::write(&scenario, format!("{opening}#sleep 4000\n{rest}")).unwrap();
+    // SAFETY: every caller holds ENV_LOCK.
+    unsafe {
+        std::env::set_var("CAD_TEST_CLAUDE", fixture("fake-agent/fake_claude.py"));
+        std::env::set_var("CAD_FAKE_SCENARIO", scenario);
+        std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
+        std::env::set_var("CAD_FAKE_PY_MODE", "copy");
+        std::env::set_var("CAD_FAKE_PY_FIXTURES", fixture("golden"));
+    }
+}
+
+fn open(root: &Path) -> (Bridge, UnboundedReceiver<Message>) {
+    app::localize::select("en");
+    let (bridge, messages) = Bridge::with_interpreter(fixture("fake-agent/fake_python.py"))
+        .launch(Settings::default(), root.to_path_buf());
+    bridge.mark_python_ready_for_test();
+    (bridge, messages)
+}
+
+async fn until(messages: &mut UnboundedReceiver<Message>, pred: impl Fn(&Message) -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(message) = messages.next().await {
+            if pred(&message) {
+                return;
+            }
+        }
+        panic!("the message stream ended");
+    })
+    .await
+    .expect("timed out");
+}
+
+fn tool(m: &Message) -> bool {
+    matches!(m, Message::Event(EngineEvent::ToolStarted { .. }))
+}
+fn finished(m: &Message) -> bool {
+    matches!(m, Message::Event(EngineEvent::TurnFinished(_)))
+}
+fn built(m: &Message) -> bool {
+    matches!(m, Message::BuildFinished { .. })
+}
+
+#[tokio::test]
+async fn quit_mid_turn_puts_the_script_back() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    let (bridge, mut messages) = open(&root);
+    bridge.enqueue("longer".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    std::fs::write(root.join("model.py"), "half\n").unwrap();
+    Bridge::quit([&bridge]);
+    // on disk before the process may end
+    assert_eq!(script(&root).as_deref(), Some(BEFORE));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(script(&root).as_deref(), Some(BEFORE));
+}
+
+#[tokio::test]
+async fn work_done_after_a_cut_off_turn_survives_the_next_open() {
+    let root = project();
+    turn_backup::begin(&root).unwrap();
+    std::fs::write(root.join("model.py"), "wall = 5\nheight = 50\n").unwrap();
+    turn_backup::note_written(&root).unwrap();
+    // worked on elsewhere, which recorded a version
+    let mut history = Vec::new();
+    let now = time::OffsetDateTime::now_utc();
+    versions::record(&root, &mut history, "elsewhere", None, now).unwrap();
+    store::update_metadata(&root, |m| m.current_version = Some(1)).unwrap();
+    let _bridge = open(&root);
+    assert_eq!(script(&root).as_deref(), Some("wall = 5\nheight = 50\n"));
+    let last = load_chat(&root).unwrap().pop().unwrap();
+    assert!(last.text.contains("left as it is"), "{}", last.text);
+}
+
+#[tokio::test]
+async fn a_put_back_that_fails_keeps_the_copy_and_says_so() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    std::fs::write(root.join(".cadstudio/replaced"), "in the way").unwrap();
+    let (bridge, mut messages) = open(&root);
+    bridge.enqueue("longer".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    std::fs::write(root.join("model.py"), "half\n").unwrap();
+    bridge.cancel();
+    until(&mut messages, finished).await;
+    assert_eq!(
+        std::fs::read_to_string(root.join(".cadstudio/turn/model.py")).unwrap(),
+        BEFORE
+    );
+    let text = bridge.activity().text();
+    assert!(text.contains("couldn’t be put back"), "{text}");
+}
+
+#[tokio::test]
+async fn stop_in_the_build_after_a_turn_puts_the_script_back() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    let (mut bridge, mut messages) = open(&root);
+    bridge.start_build(None).unwrap();
+    until(&mut messages, built).await;
+    let pong = std::fs::read_to_string(fixture("fake-agent/scenarios/pong.jsonl")).unwrap();
+    std::fs::write(root.join("scenario.jsonl"), format!("#sleep 600\n{pong}")).unwrap();
+    // SAFETY: this test holds ENV_LOCK.
+    unsafe { std::env::set_var("CAD_FAKE_PY_MODE", "hang") };
+    bridge.enqueue("longer".into(), vec![]).unwrap();
+    until(&mut messages, |m| matches!(m, Message::TurnStarted { .. })).await;
+    std::fs::write(root.join("model.py"), "wall = 2\nheight = 99\n").unwrap();
+    until(&mut messages, finished).await;
+    bridge.cancel();
+    until(&mut messages, built).await;
+    assert_eq!(script(&root).as_deref(), Some(BEFORE));
+    assert_eq!(bridge.activity().text(), "Stopped. Your part is unchanged.");
+    assert!(!root.join(".cadstudio/turn").exists());
+}
+
+#[tokio::test]
+async fn stop_leaves_no_outputs_of_the_stopped_turn() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    let (mut bridge, mut messages) = open(&root);
+    bridge.start_build(None).unwrap();
+    until(&mut messages, built).await;
+    bridge.enqueue("two plates".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    std::fs::write(root.join("model.py"), "half\n").unwrap();
+    std::fs::write(root.join("output/plate-2.3mf"), "stopped").unwrap();
+    bridge.cancel();
+    until(&mut messages, finished).await;
+    assert!(!root.join("output/plate-2.3mf").exists());
+    assert!(root.join("output/model.3mf").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_chat_unreadable_for_a_moment_is_not_written_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    fakes(&root);
+    let (mut bridge, mut messages) = open(&root);
+    bridge.start_build(None).unwrap();
+    until(&mut messages, built).await;
+    let before = load_chat(&root).unwrap();
+    let chat = root.join(".cadstudio/chat.json");
+    std::fs::set_permissions(&chat, std::fs::Permissions::from_mode(0o000)).unwrap();
+    bridge.enqueue("longer".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    bridge.cancel();
+    until(&mut messages, finished).await;
+    std::fs::set_permissions(&chat, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(load_chat(&root).unwrap(), before);
+}

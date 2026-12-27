@@ -60,7 +60,7 @@ use engine::project::parameters::{
     ModelParameter, ParameterError, ordered_parameters, set_parameter as rewrite_parameter,
 };
 use engine::project::store::{self, Action, ChatMessage, ProjectMetadata, Role};
-use engine::project::turn_backup;
+use engine::project::turn_backup::{self, Recovery};
 use engine::project::versions::{self, ProjectVersion};
 use engine::python::env::{EnvState, interpreter_path, venv_dir};
 use engine::python::model::{BuildEvent, BuildHandle, BuildOutcome, run_model};
@@ -104,6 +104,8 @@ struct Pipeline {
     /// in output/ are not what the script says.
     unbuilt: bool,
     sheet_requested: bool,
+    /// The app is going: whatever ends now was stopped.
+    quitting: bool,
     draft: Option<String>,
     /// The warm builder (a fork-per-build python server with build123d
     /// pre-imported — see [`engine::python::warm`]), started once python
@@ -130,20 +132,60 @@ fn unbuilt(root: &Path, versions: &[ProjectVersion]) -> bool {
     current.is_some() && versions::has_changes(root, versions, current)
 }
 
-/// Put back what a turn that never ended had changed (the app closed or died
-/// under it) and say so in the chat. `true` when there was such a turn.
-fn undo_unfinished_turn(root: &Path) -> bool {
-    if !roll_back(root) {
-        return false;
+/// Settle a turn that never ended (the app closed or died under it) and say
+/// in the chat what happened. The text is what the status line shows.
+fn settle_cut_off_turn(root: &Path) -> Option<String> {
+    let (text, detail) = match turn_backup::recover(root) {
+        Recovery::Nothing => return None,
+        Recovery::PutBack => (fl!("stopped-unchanged"), None),
+        Recovery::Left(copy) => (fl!("cut-off-left"), Some(copy.display().to_string())),
+        Recovery::Failed => (fl!("stopped-not-put-back"), None),
+    };
+    note(root, text.clone(), detail);
+    Some(text)
+}
+
+/// How a turn, or the build that follows it, came to its end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ending {
+    /// It ran to its end: what it wrote stays.
+    Done,
+    /// It failed, or the agent died without a word: what it wrote stays, and
+    /// the script from before is kept.
+    Broke,
+    /// Stopped, or the app is going: the part goes back.
+    Stopped,
+}
+
+/// The one place that decides what becomes of the held copy. `true` when a
+/// held part was put back; the error is what to say when a stop could not.
+fn end_turn(root: &Path, ending: Ending, script_before: Option<&[u8]>) -> Result<bool, String> {
+    // quitting settles from the window's thread while the driver still runs
+    static ENDING: Mutex<()> = Mutex::new(());
+    let _ending = ENDING.lock().unwrap_or_else(|e| e.into_inner());
+    match ending {
+        Ending::Done => drop(turn_backup::discard(root)),
+        Ending::Broke => drop(turn_backup::set_aside_held(root)),
+        Ending::Stopped => match turn_backup::put_back(root) {
+            Ok(true) => return Ok(true),
+            // no copy could be made when the turn began
+            Ok(false) => {
+                let now = std::fs::read(folder::model_script(root)).ok();
+                if script_before.is_some() && now.as_deref() != script_before {
+                    return Err(fl!("stopped-changed"));
+                }
+            }
+            Err(_) => return Err(fl!("stopped-not-put-back")),
+        },
     }
-    let _ = turn_backup::end(root);
-    note(root, fl!("stopped-unchanged"), None);
-    true
+    Ok(false)
 }
 
 /// A line of the app's own at the end of the stored chat.
 fn note(root: &Path, text: String, detail: Option<String>) {
-    let mut chat = store::load_chat(root).unwrap_or_default();
+    let Some(mut chat) = chat_to_write(root) else {
+        return;
+    };
     chat.push(ChatMessage {
         id: Uuid::new_v4(),
         role: Role::System,
@@ -157,10 +199,16 @@ fn note(root: &Path, text: String, detail: Option<String>) {
     let _ = store::save_chat(root, &chat);
 }
 
-fn roll_back(root: &Path) -> bool {
-    let current = store::load_metadata_or_new(root).current_version;
-    let version = current.map(|number| folder::version_dir(root, number));
-    turn_backup::roll_back(root, version.as_deref()).unwrap_or(false)
+/// The stored chat, to be added to and saved again. A damaged file is moved
+/// aside first; `None` when it cannot be read just now, so nothing may be
+/// written over it.
+fn chat_to_write(root: &Path) -> Option<Vec<ChatMessage>> {
+    store::keep_unreadable_files(root);
+    match store::load_chat(root) {
+        Ok(chat) => Some(chat),
+        Err(err) if err.is_not_found() => Some(Vec::new()),
+        Err(_) => None,
+    }
 }
 
 /// Start model.py: warm when a live builder answers, cold otherwise. A warm
@@ -205,6 +253,7 @@ impl Pipeline {
             // (Project.swift:86, :266, :398)
             missing_outputs: Vec::new(),
             sheet_requested: false,
+            quitting: false,
             draft: None,
             warm: None,
             warm_starting: false,
@@ -257,6 +306,12 @@ pub const SYSTEM_TEMPLATE: &str = include_str!("../resources/CADSystemPrompt.md"
 /// The gap between a successful turn and the next queued send
 /// (Project.swift:296-300's `Task.sleep(for: .seconds(1))`).
 const QUEUE_DELAY: Duration = Duration::from_secs(1);
+
+/// How long quitting waits for a signalled child before killing it.
+const QUIT_GRACE: Duration = Duration::from_millis(500);
+
+/// How long a dropped bridge waits for its stopped agent to fall silent.
+const STOP_GRACE: Duration = Duration::from_secs(5);
 
 /// What the driver reports to the app layer. One variant per engine event,
 /// plus the lifecycle edges the events cannot carry: a turn starting (the
@@ -465,17 +520,19 @@ impl Bridge {
         let root = root.into();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (msg_tx, msg_rx) = unbounded();
-        if let Some(kept) = store::keep_unreadable_files(&root) {
-            note(
-                &root,
-                fl!("chat-unreadable"),
-                Some(kept.display().to_string()),
-            );
+        let (chat, metadata) = store::keep_unreadable_files(&root);
+        for (text, kept) in [
+            (fl!("chat-unreadable"), chat),
+            (fl!("project-file-unreadable"), metadata),
+        ] {
+            if let Some(kept) = kept {
+                note(&root, text, Some(kept.display().to_string()));
+            }
         }
-        let cut_off = undo_unfinished_turn(&root);
+        let cut_off = settle_cut_off_turn(&root);
         let mut loaded = Pipeline::load(&root);
-        if cut_off {
-            loaded.activity = Activity::Failed(fl!("stopped-unchanged"));
+        if let Some(text) = cut_off {
+            loaded.activity = Activity::Failed(text);
         }
         let pipeline = Arc::new(Mutex::new(loaded));
         let mut session = Session::new(settings).with_system_template(SYSTEM_TEMPLATE);
@@ -741,6 +798,27 @@ impl Bridge {
         let _ = self.commands.send(Command::Cancel);
     }
 
+    /// The app is going: stop every agent and build, then settle what their
+    /// turns hold, before the process ends under them.
+    pub fn quit<'a>(bridges: impl IntoIterator<Item = &'a Bridge>) {
+        let bridges: Vec<_> = bridges.into_iter().collect();
+        for bridge in &bridges {
+            bridge.pipeline().quitting = true;
+            bridge.cancel();
+        }
+        let signalled = engine::processes::terminate_all();
+        engine::processes::finish_off(&signalled, QUIT_GRACE);
+        for bridge in bridges {
+            // nothing can be shown any more: a failed put-back keeps the
+            // copy, and the next open says so
+            match end_turn(&bridge.root, Ending::Stopped, None) {
+                Ok(true) => note(&bridge.root, fl!("stopped-unchanged"), None),
+                Ok(false) => {}
+                Err(text) => note(&bridge.root, text, None),
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn cancels_for_test(&self) -> usize {
         self.cancels.load(std::sync::atomic::Ordering::Relaxed)
@@ -987,6 +1065,13 @@ struct Drive {
     interpreter: PathBuf,
     /// model.py as the running turn found it.
     script_before: Option<Vec<u8>>,
+    /// The build being drained belongs to a turn whose copy is still held.
+    turn_building: bool,
+    /// The bridge handle is gone: nobody sees how this ends.
+    closing_down: bool,
+    /// chat.json could not be read when the turn began: nothing of this turn
+    /// is written over it.
+    chat_unsaved: bool,
     /// The build a finished turn left to run, with its version's prompt.
     follow_up: Option<(BuildHandle, String)>,
     /// Where the running (or last) turn's permission answers go.
@@ -1015,6 +1100,9 @@ impl Drive {
             interpreter: default_interpreter(),
             follow_up: None,
             script_before: None,
+            turn_building: false,
+            closing_down: false,
+            chat_unsaved: false,
             answerer: None,
             #[cfg(test)]
             sent: Mutex::new(Vec::new()),
@@ -1081,7 +1169,13 @@ impl Drive {
                     let mut events = std::mem::replace(&mut handle.events, mpsc::channel(1).1);
                     let end = self.drain_build(&mut events, || handle.cancel()).await;
                     match end {
-                        BuildEnd::Shutdown => return shutdown(),
+                        BuildEnd::Shutdown => {
+                            self.closing_down = true;
+                            if self.turn_building {
+                                let _ = self.end_turn(Ending::Stopped);
+                            }
+                            return shutdown();
+                        }
                         _ => self.finish_build(end, version_prompt),
                     }
                 }
@@ -1231,7 +1325,9 @@ impl Drive {
         self.answerer = Some(handle.answerer());
         let engine = handle.engine();
         self.pipeline().begin_turn(engine);
-        let mut transcript = ChatState::new(store::load_chat(&self.root).unwrap_or_default());
+        let stored = chat_to_write(&self.root);
+        self.chat_unsaved = stored.is_none();
+        let mut transcript = ChatState::new(stored.unwrap_or_default());
         transcript.engine = engine;
         transcript.append(ChatMessage {
             id: Uuid::new_v4(),
@@ -1244,13 +1340,39 @@ impl Drive {
             // the references/ copies upstream's row stores (Project.swift:201)
             attachments: references.clone(),
         });
-        let _ = store::save_chat(&self.root, &transcript.messages);
+        self.save_transcript(&transcript);
         self.emit(Message::TurnStarted {
             prompt: send.prompt,
             attachments: references,
             engine,
         });
         Phase::Running { handle, transcript }
+    }
+
+    fn save_transcript(&self, transcript: &ChatState) {
+        if !self.chat_unsaved {
+            let _ = store::save_chat(&self.root, &transcript.messages);
+        }
+    }
+
+    /// [`end_turn`] for the running turn. A stop that could not put the part
+    /// back is said in the chat, and so is one nobody is there to see.
+    fn end_turn(&mut self, ending: Ending) -> Result<(), String> {
+        let quitting = self.pipeline().quitting;
+        let ending = if quitting { Ending::Stopped } else { ending };
+        self.turn_building = false;
+        match end_turn(&self.root, ending, self.script_before.as_deref()) {
+            Ok(put_back) => {
+                if put_back && (quitting || self.closing_down) {
+                    note(&self.root, fl!("stopped-unchanged"), None);
+                }
+                Ok(())
+            }
+            Err(text) => {
+                note(&self.root, text.clone(), None);
+                Err(text)
+            }
+        }
     }
 
     /// Empty the queue into one send, with `last` after the queued ones.
@@ -1327,8 +1449,7 @@ impl Drive {
                     event = events.recv() => match event {
                         Some(event) => event,
                         None => {
-                            self.close_open_turn(&mut transcript);
-                            let _ = turn_backup::end(&self.root);
+                            self.close_open_turn(&mut transcript, Ending::Broke);
                             return TurnEnd::Closed;
                         }
                     },
@@ -1339,21 +1460,26 @@ impl Drive {
                         }
                         None => {
                             cancel();
-                            self.close_open_turn(&mut transcript);
-                            // the record stays: the next open looks again
-                            roll_back(&self.root);
+                            // the agent may write until it is gone
+                            let _ = tokio::time::timeout(STOP_GRACE, async {
+                                while events.recv().await.is_some() {}
+                            })
+                            .await;
+                            self.closing_down = true;
+                            self.close_open_turn(&mut transcript, Ending::Stopped);
                             return TurnEnd::Shutdown;
                         }
                     },
                 },
                 Err(TryRecvError::Disconnected) => {
-                    self.close_open_turn(&mut transcript);
+                    self.close_open_turn(&mut transcript, Ending::Broke);
                     return TurnEnd::Closed;
                 }
             };
             // a dropped receiver is the app going away: keep translating so
             // the engine's channel keeps draining, but never block on it
             transcript.apply(&event);
+            let _ = turn_backup::note_written(&self.root);
             if let EngineEvent::ToolStarted { title, .. } = &event {
                 let title = crate::engine_text::tool_title(title);
                 self.pipeline().activity =
@@ -1365,20 +1491,28 @@ impl Drive {
                 // the TurnFinished message can read chat.json and the turn's
                 // activity, outputs and parameters immediately (upstream's
                 // agentDidFinish saves before the UI hears)
-                let _ = store::save_chat(&self.root, &transcript.messages);
-                if matches!(outcome, TurnOutcome::Cancelled) {
-                    roll_back(&self.root);
-                    self.pipeline().parameters = refresh_parameters(&self.root);
-                }
-                let _ = turn_backup::end(&self.root);
+                self.save_transcript(&transcript);
                 let record_prompt = if succeeded && self.build_after_turn(&transcript) {
+                    self.turn_building = true;
                     None
                 } else if succeeded {
+                    let _ = self.end_turn(Ending::Done);
                     self.settle_turn_outputs(&transcript, outcome)
                 } else {
+                    let ending = if matches!(outcome, TurnOutcome::Cancelled) {
+                        Ending::Stopped
+                    } else {
+                        Ending::Broke
+                    };
+                    let ended = self.end_turn(ending);
+                    self.pipeline().parameters = refresh_parameters(&self.root);
                     self.refresh_unbuilt();
-                    self.pipeline().activity =
-                        activity::next(Signal::TurnFinished(outcome), false, transcript.engine);
+                    self.pipeline().activity = match ended {
+                        Ok(()) => {
+                            activity::next(Signal::TurnFinished(outcome), false, transcript.engine)
+                        }
+                        Err(text) => Activity::Failed(text),
+                    };
                     None
                 };
                 self.emit(Message::Event(event));
@@ -1394,9 +1528,10 @@ impl Drive {
     /// The channel-close turn end: running tools fail
     /// open, the partial transcript saves, the app layer hears
     /// [`Message::Closed`].
-    fn close_open_turn(&mut self, transcript: &mut ChatState) {
+    fn close_open_turn(&mut self, transcript: &mut ChatState, ending: Ending) {
         transcript.fail_running_tools();
-        let _ = store::save_chat(&self.root, &transcript.messages);
+        self.save_transcript(transcript);
+        let _ = self.end_turn(ending);
         self.pipeline().activity = activity::next(Signal::Closed, false, transcript.engine);
         self.emit(Message::Closed);
     }
@@ -1450,6 +1585,7 @@ impl Drive {
     fn finish_build(&mut self, end: BuildEnd, version_prompt: Option<String>) -> Phase {
         // the runner task died before classifying: not a success by any
         // measure, with no output text to show
+        let closed = matches!(end, BuildEnd::Closed);
         let outcome = match end {
             BuildEnd::Finished(outcome) => outcome,
             BuildEnd::Closed => BuildOutcome::Failed {
@@ -1459,11 +1595,24 @@ impl Drive {
             BuildEnd::Shutdown => unreachable!("the run loop handles shutdown"),
         };
         let succeeded = matches!(outcome, BuildOutcome::Success);
+        // the build after a turn is the turn's last step
+        let ended = self.turn_building.then(|| {
+            self.end_turn(match (&outcome, closed) {
+                (BuildOutcome::Interrupted, _) => Ending::Stopped,
+                (_, true) => Ending::Broke,
+                _ => Ending::Done,
+            })
+        });
         {
             let mut pipeline = self.pipeline();
             match &outcome {
                 BuildOutcome::Interrupted => {
-                    pipeline.activity = Activity::Failed(fl!("compilazione-interrotta"));
+                    pipeline.parameters = refresh_parameters(&self.root);
+                    pipeline.activity = Activity::Failed(match ended {
+                        Some(Ok(())) => fl!("stopped-unchanged"),
+                        Some(Err(text)) => text,
+                        None => fl!("compilazione-interrotta"),
+                    });
                 }
                 BuildOutcome::Success => {
                     pipeline.parameters = refresh_parameters(&self.root);
@@ -1477,7 +1626,9 @@ impl Drive {
                             .unwrap_or_else(|| fl!("errore-nello-script")),
                     );
                     pipeline.activity = Activity::Failed(fl!("errore-nello-script"));
-                    let mut chat = store::load_chat(&self.root).unwrap_or_default();
+                    let stored = chat_to_write(&self.root);
+                    let unsaved = stored.is_none();
+                    let mut chat = stored.unwrap_or_default();
                     chat.push(ChatMessage {
                         id: Uuid::new_v4(),
                         role: Role::System,
@@ -1488,7 +1639,9 @@ impl Drive {
                         action: Some(Action::AskClaudeToFix),
                         attachments: Vec::new(),
                     });
-                    let _ = store::save_chat(&self.root, &chat);
+                    if !unsaved {
+                        let _ = store::save_chat(&self.root, &chat);
+                    }
                 }
             }
         }
@@ -1587,7 +1740,9 @@ impl Drive {
             return;
         }
         let number = versions::next_number(&self.pipeline().versions);
-        let mut chat = store::load_chat(&self.root).unwrap_or_default();
+        let stored = chat_to_write(&self.root);
+        let unsaved = stored.is_none();
+        let mut chat = stored.unwrap_or_default();
         chat.push(ChatMessage {
             id: Uuid::new_v4(),
             role: Role::Summary,
@@ -1598,7 +1753,9 @@ impl Drive {
             action: None,
             attachments: Vec::new(),
         });
-        let _ = store::save_chat(&self.root, &chat);
+        if !unsaved {
+            let _ = store::save_chat(&self.root, &chat);
+        }
         // the snapshot copies the whole output/ tree — run it on a local
         // copy of the history so the shared cell's guard is not held across
         // the file copies (the driver is this method's only caller, and the
@@ -2144,8 +2301,13 @@ mod tests {
         drop(ev_tx);
 
         let transcript = ChatState::new(vec![tool_row("t1")]);
+        engine::project::turn_backup::begin(&root).unwrap();
         let end = drive.drain_turn(&mut ev_rx, || {}, transcript).await;
         assert_eq!(end, TurnEnd::Closed);
+        assert!(
+            !root.join(".cadstudio/turn").exists(),
+            "a turn that is over holds no copy"
+        );
         drive.queue.push_back(QueuedSend {
             id: Uuid::new_v4(),
             prompt: "next".into(),

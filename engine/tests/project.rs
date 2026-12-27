@@ -330,7 +330,7 @@ fn unreadable_files_are_moved_aside_not_written_over() {
     use engine::project::store::{keep_unreadable_files, save_chat};
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    assert_eq!(keep_unreadable_files(root), None, "nothing there yet");
+    assert_eq!(keep_unreadable_files(root).0, None, "nothing there yet");
     std::fs::create_dir_all(root.join(".cadstudio")).unwrap();
     for (n, kept) in ["chat.json.damaged", "chat.json.damaged-2"]
         .iter()
@@ -339,12 +339,34 @@ fn unreadable_files_are_moved_aside_not_written_over() {
         let text = format!("[{{ broken {n}");
         std::fs::write(root.join(".cadstudio/chat.json"), &text).unwrap();
         assert_eq!(
-            keep_unreadable_files(root),
+            keep_unreadable_files(root).0,
             Some(root.join(".cadstudio").join(kept))
         );
         save_chat(root, &[]).unwrap();
         let aside = std::fs::read_to_string(root.join(".cadstudio").join(kept)).unwrap();
         assert_eq!(aside, text);
-        assert_eq!(keep_unreadable_files(root), None, "a good chat stays");
+        assert_eq!(keep_unreadable_files(root).0, None, "a good chat stays");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_stays_and_the_project_does_not_open() {
+    use engine::project::store::{keep_unreadable_files, prepare, update_metadata};
+    use std::os::unix::fs::PermissionsExt;
+    for name in ["chat.json", "project.json"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        prepare(root).unwrap();
+        let path = root.join(".cadstudio").join(name);
+        std::fs::write(&path, "[]").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(keep_unreadable_files(root), (None, None));
+        assert!(prepare(root).is_err(), "{name}");
+        if name == "project.json" {
+            assert!(update_metadata(root, |m| m.current_version = Some(3)).is_err());
+        }
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
     }
 }

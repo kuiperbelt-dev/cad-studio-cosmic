@@ -220,6 +220,13 @@ pub enum ProjectStoreError {
     NotAFolder(PathBuf),
 }
 
+impl ProjectStoreError {
+    /// There is no such file.
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, Self::Io(e) if e.kind() == std::io::ErrorKind::NotFound)
+    }
+}
+
 pub fn save_metadata(
     project_root: &Path,
     metadata: &ProjectMetadata,
@@ -254,7 +261,11 @@ pub fn update_metadata(
     let _writing = WRITING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut metadata = load_metadata_or_new(project_root);
+    // a file that is there but cannot be read just now is not written over
+    let mut metadata = match load_metadata(project_root) {
+        Err(error @ ProjectStoreError::Io(_)) if !error.is_not_found() => return Err(error),
+        loaded => loaded.unwrap_or_else(|_| ProjectMetadata::new(APP_VERSION)),
+    };
     let before = metadata.clone();
     edit(&mut metadata);
     if metadata != before {
@@ -274,16 +285,23 @@ pub fn load_chat(project_root: &Path) -> Result<Vec<ChatMessage>, ProjectStoreEr
     Ok(serde_json::from_str(&json)?)
 }
 
-/// A chat.json or project.json that is there but cannot be read is moved
-/// aside before anything writes over it. Returns where the chat went.
-pub fn keep_unreadable_files(project_root: &Path) -> Option<PathBuf> {
-    if load_metadata(project_root).is_err() {
-        move_aside(&folder::metadata_path(project_root));
-    }
-    match load_chat(project_root) {
-        Ok(_) => None,
-        Err(_) => move_aside(&folder::chat_path(project_root)),
-    }
+/// A chat.json or project.json that is there but holds nothing this app
+/// reads is moved aside before anything writes over it. Returns where each
+/// went: the chat, the project file. A file that cannot be read at all stays.
+pub fn keep_unreadable_files(project_root: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
+    let damaged = |error: Option<ProjectStoreError>, path: PathBuf| match error {
+        Some(ProjectStoreError::Json(_)) => move_aside(&path),
+        _ => None,
+    };
+    let metadata = damaged(
+        load_metadata(project_root).err(),
+        folder::metadata_path(project_root),
+    );
+    let chat = damaged(
+        load_chat(project_root).err(),
+        folder::chat_path(project_root),
+    );
+    (chat, metadata)
 }
 
 /// Rename `path` to the first free `<name>.damaged[-n]`; `None` when there is
@@ -338,6 +356,17 @@ pub fn prepare(project_root: &Path) -> Result<(), ProjectStoreError> {
     }
     std::fs::create_dir_all(folder::output_dir(project_root))?;
     std::fs::create_dir_all(folder::logs_dir(project_root))?;
+    // a project whose files cannot be read is not opened: it would look
+    // empty, and be saved that way
+    for path in [
+        folder::metadata_path(project_root),
+        folder::chat_path(project_root),
+    ] {
+        match std::fs::File::open(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
     if !folder::metadata_path(project_root).exists() {
         save_metadata(project_root, &ProjectMetadata::new(APP_VERSION))?;
     }

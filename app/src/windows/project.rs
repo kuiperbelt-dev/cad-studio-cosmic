@@ -732,7 +732,10 @@ impl ProjectWindow {
     /// rows behind the window's back; row ids reconcile to the disk
     /// truth restore and reopen load).
     fn reload_chat_rows(&mut self) {
-        let rows = store::load_chat(&self.root).unwrap_or_default();
+        // a chat that cannot be read just now keeps the rows on screen
+        let Ok(rows) = store::load_chat(&self.root) else {
+            return;
+        };
         self.chat.reload_rows(rows);
     }
 

@@ -99,25 +99,49 @@ pub fn record(
     Ok(version)
 }
 
-/// Swap a version back in: `model.py` is remove-then-copy-if-present (a
-/// version recorded without one restores to its absence), every entry in
-/// `output/` is removed, then the version's `output/` contents are copied in.
-/// A version with no `output/` dir just leaves `output/` empty. The
-/// conversation stays as it is, and a script no version holds is kept in
+/// Swap a version back in: `model.py` takes the version's script (a version
+/// recorded without one restores to its absence) and `output/` its outputs.
+/// Whatever cannot be read fails before anything changes. The conversation
+/// stays as it is, and a script no version holds is kept in
 /// `.cadstudio/replaced/`. Metadata is the caller's business.
 pub fn restore(project_root: &Path, version: &ProjectVersion) -> Result<(), VersionError> {
     let dir = version_dir(project_root, version.number);
+    let script = match std::fs::read(dir.join(MODEL_SCRIPT)) {
+        Ok(script) => Some(script),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir.is_dir() => None,
+        Err(e) => return Err(e.into()),
+    };
     keep_unrecorded_script(project_root)?;
-    replace_with(&project_root.join(MODEL_SCRIPT), &dir.join(MODEL_SCRIPT))?;
+    replace_outputs(project_root, &dir.join(OUTPUT_DIR))?;
+    let model = project_root.join(MODEL_SCRIPT);
+    match script {
+        Some(script) => atomic_write(&model, &script)?,
+        None => remove_path(&model)?,
+    }
+    Ok(())
+}
+
+/// Make `output/` hold what `source` holds; no `source` leaves it empty. The
+/// copy is made beside it first, so a failure leaves `output/` as it was.
+pub(super) fn replace_outputs(project_root: &Path, source: &Path) -> std::io::Result<()> {
+    let support = folder::support_dir(project_root);
+    let new = support.join("output.new");
+    remove_path(&new)?;
+    std::fs::create_dir_all(&new)?;
+    if source.is_dir() {
+        copy_tree(source, &new)?;
+    }
+    // the entries move, not the folder: it is the one being watched
     let output = project_root.join(OUTPUT_DIR);
+    std::fs::create_dir_all(&output)?;
     for entry in std::fs::read_dir(&output)? {
         remove_path(&entry?.path())?;
     }
-    // the version's output dir is read best-effort (upstream `try? ?? []`)
-    if let Ok(entries) = std::fs::read_dir(dir.join(OUTPUT_DIR)) {
-        copy_entries(entries.flatten(), &output)?;
+    for entry in std::fs::read_dir(&new)? {
+        let entry = entry?;
+        std::fs::rename(entry.path(), output.join(entry.file_name()))?;
     }
-    Ok(())
+    std::fs::remove_dir(new)
 }
 
 fn keep_unrecorded_script(project_root: &Path) -> std::io::Result<()> {
@@ -131,7 +155,7 @@ fn keep_unrecorded_script(project_root: &Path) -> std::io::Result<()> {
     if recorded {
         return Ok(());
     }
-    super::turn_backup::set_aside(project_root, &script)
+    super::turn_backup::set_aside(project_root, &script).map(drop)
 }
 
 /// The parameter values a version was recorded with, keyed for the
@@ -155,7 +179,7 @@ fn copy_if_present(source: &Path, destination: &Path) -> std::io::Result<()> {
 }
 
 /// Recursive directory copy (upstream `copyItem` on a directory).
-fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
+pub(super) fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(destination)?;
     copy_entries(
         std::fs::read_dir(source)?.collect::<std::io::Result<Vec<_>>>()?,
@@ -187,13 +211,6 @@ fn copy_tree_if_present(source: &Path, destination: &Path) -> std::io::Result<()
     Ok(())
 }
 
-/// Remove `destination`, then copy `source` in when it exists (upstream
-/// `replace`).
-fn replace_with(destination: &Path, source: &Path) -> std::io::Result<()> {
-    remove_path(destination)?;
-    copy_if_present(source, destination)
-}
-
 fn remove_path(path: &Path) -> std::io::Result<()> {
     if path.is_dir() {
         std::fs::remove_dir_all(path)?;
@@ -201,4 +218,32 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
         std::fs::remove_file(path)?;
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_restore_that_cannot_read_the_version_changes_nothing() {
+        for unreadable in ["model.py", "output/model.stl"] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            std::fs::create_dir_all(root.join("output")).unwrap();
+            std::fs::write(root.join("model.py"), "old\n").unwrap();
+            std::fs::write(root.join("output/model.stl"), "old").unwrap();
+            let mut history = Vec::new();
+            let now = OffsetDateTime::now_utc();
+            let version = record(root, &mut history, "one", None, now).unwrap();
+            std::fs::write(root.join("model.py"), "newer\n").unwrap();
+            std::fs::write(root.join("output/model.stl"), "newer").unwrap();
+            let copy = version_dir(root, 1).join(unreadable);
+            std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o000)).unwrap();
+            assert!(restore(root, &version).is_err(), "{unreadable}");
+            let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+            assert_eq!(read("model.py"), "newer\n");
+            assert_eq!(read("output/model.stl"), "newer");
+        }
+    }
 }

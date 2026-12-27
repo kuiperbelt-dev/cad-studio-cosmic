@@ -303,8 +303,7 @@ impl Application for CadStudio {
         // locate the agent off the UI thread; a miss presents the sheet
         let settings = app.settings.load();
         let engine = settings.agent_kind();
-        let locate = Task::future(locate_installed(settings.clone(), engine))
-            .map(Action::App);
+        let locate = Task::future(locate_installed(settings.clone(), engine)).map(Action::App);
         let sigterm = Task::stream(sigterm_stream()).map(Action::App);
         // the startup python check: its terminal folds into the sheet
         // state (a missing/failed venv presents the sheet once first-run
@@ -536,7 +535,7 @@ impl Application for CadStudio {
             }
             Message::SigTerm => {
                 // upstream's handler: terminateAll() then exit(0)
-                engine::processes::terminate_all();
+                self.stop_all();
                 leave()
             }
             Message::Noop => Task::none(),
@@ -1870,8 +1869,16 @@ impl CadStudio {
         }
     }
 
+    /// Stop all work and settle it: the process may end right after.
+    fn stop_all(&self) {
+        crate::bridge::Bridge::quit(self.windows.values().filter_map(|kind| match kind {
+            WindowKind::Project(project) => Some(&project.bridge),
+            _ => None,
+        }));
+    }
+
     fn quit(&mut self) -> Task<Action<Message>> {
-        engine::processes::terminate_all();
+        self.stop_all();
         let ids: Vec<_> = self.windows.keys().copied().collect();
         Task::batch(ids.into_iter().map(|id| self.close_window(id)))
     }
@@ -1908,6 +1915,9 @@ impl CadStudio {
     /// desktop hands that part on first.
     fn window_closed(&mut self, id: window::Id) -> Task<Action<Message>> {
         self.move_main_off(id);
+        if self.windows.len() == 1 {
+            self.stop_all();
+        }
         self.windows.remove(&id);
         if self.quit_asked == Some(id) {
             self.quit_asked = None;
