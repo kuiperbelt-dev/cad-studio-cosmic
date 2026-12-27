@@ -25,7 +25,7 @@
   </developer>
   <screenshots>
     <screenshot type="default">
-      <caption>A holder for a breadboard and an ESP32 board, with the chat, sliders and drawing</caption>
+      <caption>A sensor box with a lid, with the chat, sliders and drawing</caption>
       <image>https://raw.githubusercontent.com/kuiperbelt-dev/cad-studio-cosmic/main/docs/images/project.png</image>
     </screenshot>
     <screenshot>
