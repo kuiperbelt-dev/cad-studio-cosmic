@@ -182,6 +182,11 @@ pub enum EnvEvent {
         value: f64,
         step: EnvStep,
     },
+    /// How much of a download of known size is here.
+    Received {
+        bytes: u64,
+        total: u64,
+    },
     /// Nothing has arrived for [`QUIET`] while downloading (`true`), or
     /// something has again (`false`).
     Silent(bool),

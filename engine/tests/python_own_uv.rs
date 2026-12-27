@@ -192,6 +192,9 @@ async fn neither_uv_nor_python_fetches_uv_into_the_app_folder() {
     assert!(logged(&events, "downloads=automatic no_config=1 bin=0"));
     assert!(events.iter().any(|e| matches!(e,
         EnvEvent::Progress { value, step: EnvStep::DownloadingInstaller } if *value > 0.09 && *value <= 0.1)));
+    let size = wheel().len() as u64;
+    assert!(events.iter().any(|e| matches!(e,
+        EnvEvent::Received { bytes, total } if *total == size && *bytes <= size)));
 
     // the next install has it already
     let events = drain(machine.install(&bare())).await;
@@ -454,7 +457,7 @@ async fn real_download() {
         match handle.events.recv().await.expect("the install ended early") {
             EnvEvent::Log(line) => println!("{line:?}"),
             EnvEvent::Progress { .. } => {}
-            EnvEvent::Silent(_) => {}
+            EnvEvent::Received { .. } | EnvEvent::Silent(_) => {}
             EnvEvent::Finished(outcome) => break outcome,
         }
     };

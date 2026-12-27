@@ -593,6 +593,7 @@ open-store = Apri COSMIC Store
 connection-lost = La connessione a Internet si è interrotta. Controllala, poi premi Riprova.
 download-refused = Il server di scaricamento ha rifiutato un file. Aspetta un po’, poi premi Riprova.
 try-again = Riprova
+download-amount = {$step} {$received} di {$total} MB
 download-silent = Da 30 secondi non arriva nulla. Controlla la connessione a Internet o premi Riprova.
 checking-python = Controllo della configurazione di Python…
 python-downloads-off = Su questo computer uv non può scaricare Python. Installa Python 3.12, oppure consenti i download nelle impostazioni di uv, poi premi Riprova.
