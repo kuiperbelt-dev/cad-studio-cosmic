@@ -1557,6 +1557,11 @@ fn warn_style() -> cosmic::theme::Container<'static> {
 fn composer_key(press: text_editor::KeyPress) -> Option<Binding<Message>> {
     let focused = matches!(press.status, text_editor::Status::Focused { .. });
     match &press.key {
+        // leaving the box is all this Escape does: a sequence is captured,
+        // so it does not also stop the agent
+        keyboard::Key::Named(keyboard::key::Named::Escape) if focused => {
+            Some(Binding::Sequence(vec![Binding::Unfocus]))
+        }
         keyboard::Key::Named(keyboard::key::Named::Enter)
             if focused && !press.modifiers.shift() && !press.modifiers.alt() =>
         {
@@ -1584,8 +1589,8 @@ mod tests {
     use std::time::Instant;
     use uuid::Uuid;
 
-    fn enter(status: text_editor::Status) -> Option<Binding<Message>> {
-        let key = keyboard::Key::Named(keyboard::key::Named::Enter);
+    fn press(named: keyboard::key::Named, status: text_editor::Status) -> Option<Binding<Message>> {
+        let key = keyboard::Key::Named(named);
         composer_key(text_editor::KeyPress {
             key: key.clone(),
             modified_key: key,
@@ -1594,6 +1599,19 @@ mod tests {
             text: Some("\r".into()),
             status,
         })
+    }
+
+    fn enter(status: text_editor::Status) -> Option<Binding<Message>> {
+        press(keyboard::key::Named::Enter, status)
+    }
+
+    #[test]
+    fn escape_while_typing_only_leaves_the_box() {
+        let focused = text_editor::Status::Focused { is_hovered: false };
+        assert!(matches!(
+            press(keyboard::key::Named::Escape, focused),
+            Some(Binding::Sequence(_))
+        ));
     }
 
     /// A Return typed into another field must pass the composer by.

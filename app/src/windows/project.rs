@@ -673,6 +673,14 @@ impl ProjectWindow {
         }
     }
 
+    /// Escape closes what is open over the window, and only when nothing was
+    /// does it go on to the window's bindings. `true` when something closed.
+    pub fn take_escape(&mut self) -> bool {
+        self.viewer.take_escape()
+            || self.version_card.take().is_some()
+            || self.shown_issues.take().is_some()
+    }
+
     fn output_dir(&self) -> PathBuf {
         folder::output_dir(&self.root)
     }
@@ -3979,6 +3987,9 @@ mod tests {
         )
         .unwrap();
         let (mut window, _bridge_task) = ProjectWindow::new(root, &SettingsStore::in_temp_dir());
+        let _ = window.update(Message::ToggleVersionCard);
+        assert!(window.take_escape(), "Escape is the list's");
+        assert!(window.version_card.is_none() && !window.take_escape());
         let _ = window.update(Message::ToggleVersionCard);
         assert!(window.version_card.is_some());
         let _ = window.update(Message::CloseCards);

@@ -1647,7 +1647,7 @@ impl CadStudio {
         // bindings do; an open menu takes it as a widget
         if sheet_key_role(&key, &modifiers) == Some(SheetKey::Cancel)
             && let Some(WindowKind::Project(project)) = self.windows.get_mut(&id)
-            && project.viewer.take_escape()
+            && project.take_escape()
         {
             return Task::none();
         }

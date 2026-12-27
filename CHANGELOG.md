@@ -11,6 +11,7 @@
 - A message you have typed but not sent is still there after closing the project.
 - When Claude Code is not installed and Codex is, or the other way around, CAD Studio uses the one that is there. The missing-program sheet says which account you need and leads to other AI programs.
 - Open in Slicer says when no slicer is installed, and leads to COSMIC Store or the file. Programs that only preview 3MF files no longer count as a slicer.
+- Escape while you type leaves the field, and with the version list or the issue list open it closes that. Neither stops the agent any more.
 
 ## 1.4.1 (2026-12-24)
 
