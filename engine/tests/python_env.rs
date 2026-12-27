@@ -248,7 +248,10 @@ async fn a_canceled_check_ends_its_program_and_removes_nothing() {
         events.last(),
         Some(&EnvEvent::Finished(Err(EnvFailure::Canceled)))
     );
-    assert!(venv.join("bin/python").exists(), "the environment was touched");
+    assert!(
+        venv.join("bin/python").exists(),
+        "the environment was touched"
+    );
     assert!(
         !pids.split_whitespace().any(running),
         "still running: {pids}"

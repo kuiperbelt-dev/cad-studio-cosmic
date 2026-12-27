@@ -440,13 +440,18 @@ impl Application for CadStudio {
             Message::ModifiersChanged(id, modifiers) => self.update_modifiers(id, modifiers),
             Message::CloseWindow(id) => self.ask_or_close(id),
             Message::CloseConfirmed => match self.close_asked.take() {
-                // an install ends with the app, and is offered again
-                Some(id) if !self.is_working(id) => self.close_window(id),
                 // stop first: the window goes once the stop has put the
-                // script back
+                // script back, or the install's programs have ended
                 Some(id) => {
+                    if self.installing() && self.windows.len() == 1 {
+                        self.stop_to_close();
+                    }
                     self.closing.insert(id);
-                    self.update_project(id, project::Message::Command(project::Command::Stop))
+                    if self.is_working(id) {
+                        self.update_project(id, project::Message::Command(project::Command::Stop))
+                    } else {
+                        Task::none()
+                    }
                 }
                 None => Task::none(),
             },
@@ -481,6 +486,13 @@ impl Application for CadStudio {
             },
             Message::AdoptDismissed => {
                 self.adopt_asked = None;
+                Task::none()
+            }
+            // an install alone is stopped before the windows go
+            Message::QuitConfirmed if self.installing() && self.working() == 0 => {
+                self.quit_asked = None;
+                self.stop_to_close();
+                self.closing.extend(self.windows.keys().copied());
                 Task::none()
             }
             Message::QuitConfirmed => self.quit(),
@@ -585,7 +597,7 @@ impl Application for CadStudio {
             .closing
             .iter()
             .copied()
-            .filter(|id| !self.is_working(*id))
+            .filter(|id| !self.is_working(*id) && !(self.python.stopping && self.installing()))
             .collect();
         let mut closes = vec![task];
         for id in stopped {
@@ -666,15 +678,16 @@ impl Application for CadStudio {
                     &self.python.state.state,
                     self.python.before_check.is_some(),
                 )
-                    .map(move |m| Message::Settings(id, m));
-                let question = (self.close_asked == Some(id) || self.quit_asked == Some(id))
-                    .then(|| match self.close_asked {
+                .map(move |m| Message::Settings(id, m));
+                let question = (self.close_asked == Some(id) || self.quit_asked == Some(id)).then(
+                    || match self.close_asked {
                         Some(_) => self.close_question(),
                         None => sheets::view_close_install(
                             Message::QuitDismissed,
                             Message::QuitConfirmed,
                         ),
-                    });
+                    },
+                );
                 let body = sheets::present(body, question, Message::Noop);
                 // the window title names the selected tab, as upstream's
                 // Settings scene does
@@ -1187,6 +1200,7 @@ impl CadStudio {
                 self.python.state.apply(&event);
                 if terminal {
                     self.python.cancel = None;
+                    self.python.stopping = false;
                     let before = self.python.before_check.take();
                     if from_check && matches!(event, EnvEvent::Finished(Err(EnvFailure::Canceled)))
                     {
@@ -1617,7 +1631,11 @@ impl CadStudio {
         if self.close_asked == Some(id) {
             return Some(Message::CloseDismissed);
         }
-        if self.adopt_asked.as_ref().is_some_and(|(asking, _)| *asking == id) {
+        if self
+            .adopt_asked
+            .as_ref()
+            .is_some_and(|(asking, _)| *asking == id)
+        {
             return Some(match role {
                 SheetKey::Default => Message::AdoptConfirmed,
                 SheetKey::Cancel => Message::AdoptDismissed,
@@ -1745,7 +1763,10 @@ impl CadStudio {
         // the project under a sheet of its own or the quit question gets none
         if self.quit_asked == Some(id)
             || self.close_asked == Some(id)
-            || self.adopt_asked.as_ref().is_some_and(|(asking, _)| *asking == id)
+            || self
+                .adopt_asked
+                .as_ref()
+                .is_some_and(|(asking, _)| *asking == id)
             || self.project_sheet(id).is_some()
         {
             return match app_shortcut(&key, &modifiers, Some(&physical)) {
@@ -2051,6 +2072,12 @@ impl CadStudio {
         matches!(self.python.state.state, EnvState::Installing)
     }
 
+    /// Stop the install on the way to closing.
+    fn stop_to_close(&mut self) {
+        self.python.stopping = self.python.cancel.is_some();
+        self.stop_install(false);
+    }
+
     /// Whether closing `id` would stop something: its project's work, or an
     /// install when it is the last window.
     fn holds_close(&self, id: window::Id) -> bool {
@@ -2108,7 +2135,11 @@ impl CadStudio {
         if self.close_asked == Some(id) {
             self.close_asked = None;
         }
-        if self.adopt_asked.as_ref().is_some_and(|(asking, _)| *asking == id) {
+        if self
+            .adopt_asked
+            .as_ref()
+            .is_some_and(|(asking, _)| *asking == id)
+        {
             self.adopt_asked = None;
         }
         if self.windows.is_empty() {
@@ -2130,8 +2161,10 @@ impl CadStudio {
     ) -> Element<'a, Message> {
         let card = if self.close_asked == Some(id) {
             Some(self.close_question())
-        } else if let Some((_, root)) =
-            self.adopt_asked.as_ref().filter(|(asking, _)| *asking == id)
+        } else if let Some((_, root)) = self
+            .adopt_asked
+            .as_ref()
+            .filter(|(asking, _)| *asking == id)
         {
             let name = root
                 .file_name()
@@ -3660,6 +3693,23 @@ mod shell_behavior {
         f.app.python.state.state = EnvState::Missing;
         let _ = f.app.update(Message::Noop);
         assert_eq!(f.app.close_asked, None);
+    }
+
+    #[tokio::test]
+    async fn stop_and_close_waits_for_the_install_to_end() {
+        let mut f = fixture();
+        f.app.python.state.state = EnvState::Installing;
+        f.app.python.cancel = Some(Default::default());
+        let _ = f.app.update(Message::CloseWindow(f.welcome));
+        let _ = f.app.update(Message::CloseConfirmed);
+        assert!(f.app.closing.contains(&f.welcome), "still open");
+
+        let _ = f
+            .app
+            .update(Message::PythonSheet(sheets::PythonMessage::Event(
+                EnvEvent::Finished(Err(EnvFailure::Canceled)),
+            )));
+        assert!(f.app.closing.is_empty(), "closed once the install ended");
     }
 
     #[tokio::test]

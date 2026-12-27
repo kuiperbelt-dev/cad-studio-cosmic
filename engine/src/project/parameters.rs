@@ -80,7 +80,11 @@ pub fn scan(script: &str) -> BTreeMap<String, f64> {
 /// end of its assignment line. No unit is guessed.
 pub fn unit_of(script: &str, name: &str) -> Option<&'static str> {
     let pattern = format!(r"(?m)^\s*{}{NUMBER_RHS}[^#\n]*#(.*)$", regex::escape(name));
-    let comment = Regex::new(&pattern).ok()?.captures(script)?.get(2)?.as_str();
+    let comment = Regex::new(&pattern)
+        .ok()?
+        .captures(script)?
+        .get(2)?
+        .as_str();
     if comment.contains("(mm)") {
         Some("mm")
     } else if comment.contains("(deg)") || comment.contains("(°)") {

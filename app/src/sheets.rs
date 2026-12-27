@@ -268,7 +268,11 @@ pub fn view_adopt<'a, M: Clone + 'static>(name: String, cancel: M, create: M) ->
         .spacing(ui::button::ACTION_GAP)
         .push(Space::new().width(Length::Fill))
         .push(ui::button::push(fl!("annulla"), Some(cancel)))
-        .push(push_as(PushRole::Default, fl!("adopt-create"), Some(create)));
+        .push(push_as(
+            PushRole::Default,
+            fl!("adopt-create"),
+            Some(create),
+        ));
     let stack = Column::new()
         .spacing(14)
         .push(headline(fl!("adopt-title")))
@@ -283,7 +287,11 @@ pub fn view_close_install<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'
         .spacing(ui::button::ACTION_GAP)
         .push(Space::new().width(Length::Fill))
         .push(ui::button::push(fl!("close-stop"), Some(stop)))
-        .push(push_as(PushRole::Default, fl!("close-keep-install"), Some(keep)));
+        .push(push_as(
+            PushRole::Default,
+            fl!("close-keep-install"),
+            Some(keep),
+        ));
     let stack = Column::new()
         .spacing(14)
         .push(headline(fl!("close-install-title")))
@@ -622,6 +630,9 @@ pub enum PythonMessage {
     Event(EnvEvent),
 }
 
+/// The height of the setup's bar, moving or filled.
+const BAR_GIRTH: f32 = 4.0;
+
 /// The progress bar of an install.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Bar {
@@ -806,6 +817,8 @@ pub struct PythonSetup {
     /// While a check that was asked for runs: the state to go back to when
     /// it is canceled.
     pub before_check: Option<EnvState>,
+    /// The install is being stopped so that the app can close.
+    pub stopping: bool,
 }
 
 /// PythonSetupSheet (PythonSetupSheet.swift:7-59): the app-icon head with
@@ -832,11 +845,13 @@ pub fn view_python_setup(sheet: &PythonSetup) -> Element<'_, PythonMessage> {
                 .spacing(4)
                 .push(match state.bar() {
                     Bar::Moving => Element::from(
-                        cosmic::widget::progress_bar::indeterminate_linear().width(Length::Fill),
+                        cosmic::widget::progress_bar::indeterminate_linear()
+                            .width(Length::Fill)
+                            .girth(BAR_GIRTH),
                     ),
-                    Bar::At(done) => {
-                        cosmic::iced::widget::progress_bar(0.0..=1.0, done as f32).into()
-                    }
+                    Bar::At(done) => cosmic::iced::widget::progress_bar(0.0..=1.0, done as f32)
+                        .girth(BAR_GIRTH)
+                        .into(),
                 })
                 .push(callout(state.step_line()).class(Tone::Secondary.text(Backdrop::Plain))),
         );

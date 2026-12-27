@@ -319,8 +319,8 @@ pub fn view_versions<Message: Clone + 'static>(
     width: f32,
     on_restore: impl Fn(i64) -> Message + Clone + 'static,
 ) -> cosmic::Element<'static, Message> {
-    use cosmic::iced::alignment::Vertical;
     use cosmic::iced::advanced::text::EllipsizeHeightLimit;
+    use cosmic::iced::alignment::Vertical;
     use cosmic::iced::widget::text::Ellipsize;
     use cosmic::iced::{Alignment, Length};
     use cosmic::widget::{Column, Row, Space, button, container, scrollable, text};

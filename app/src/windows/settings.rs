@@ -767,12 +767,7 @@ fn engine_name(kind: AgentKind) -> String {
 fn view_agent(state: &SettingsState) -> Vec<Element<'_, Message>> {
     let engines = ENGINES
         .iter()
-        .map(|kind| {
-            (
-                engine_name(*kind),
-                Some(Message::Engine(*kind)),
-            )
-        })
+        .map(|kind| (engine_name(*kind), Some(Message::Engine(*kind))))
         .collect();
     let picker = container(ui::segmented::segmented(
         engines,
@@ -1001,13 +996,11 @@ fn view_python(python: &EnvState, cancelable: bool) -> Vec<Element<'static, Mess
             fl!("reinstalla"),
             (!installing && !cancelable).then_some(Message::PythonReinstall),
         ));
-    vec![
-        form::section(vec![
-            form::row(fl!("interprete"), path_text(interpreter_label(&home))),
-            form::row(fl!("build123d"), build123d),
-            form::full_row(actions),
-        ]),
-    ]
+    vec![form::section(vec![
+        form::row(fl!("interprete"), path_text(interpreter_label(&home))),
+        form::row(fl!("build123d"), build123d),
+        form::full_row(actions),
+    ])]
 }
 
 /// The Python tab's interpreter line: the venv's interpreter,
