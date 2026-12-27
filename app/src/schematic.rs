@@ -1002,8 +1002,8 @@ impl SchematicPane {
             // upstream ContentUnavailableView (SchematicPane.swift:43-47)
             ui::content_unavailable::content_unavailable(
                 Symbol::DocTextImage,
-                fl!("nessun-modello"),
-                fl!("descrivi-un-oggetto-nella-chat-per-iniziare"),
+                fl!("no-drawing"),
+                String::new(),
                 BACKDROP,
             )
             .into()

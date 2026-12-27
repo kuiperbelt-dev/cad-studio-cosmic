@@ -1033,6 +1033,14 @@ impl Bridge {
     /// the background (its imports take seconds, so the first build pays
     /// them only if it races the startup), and leaving Ready drops it — a
     /// reinstall swaps the interpreter underneath a live server.
+    /// Whether the modeling tools are known to be unusable.
+    pub fn python_missing(&self) -> bool {
+        matches!(
+            self.pipeline().python_state,
+            EnvState::Missing | EnvState::Failed(_)
+        )
+    }
+
     pub fn set_python_state(&mut self, state: EnvState) {
         let mut pipeline = self.pipeline();
         pipeline.python_state = state;

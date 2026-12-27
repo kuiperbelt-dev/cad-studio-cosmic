@@ -2241,8 +2241,14 @@ impl ProjectWindow {
         // statusText takes the slack and truncates at its tail (:17-19), so
         // the timer and the issue counts keep their room inside the
         // capsule's side padding however long the status runs
+        // "Ready" would be untrue without the modeling tools
+        let status = if self.activity == Activity::Idle && self.bridge.python_missing() {
+            fl!("setup-unfinished")
+        } else {
+            self.activity.text()
+        };
         row = row.push(
-            text(self.activity.text())
+            text(status)
                 .size(CAPSULE_TEXT)
                 .width(Length::Fill)
                 .ellipsize(cosmic::iced::core::text::Ellipsize::End(

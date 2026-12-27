@@ -30,6 +30,11 @@
 - Closing the last window or quitting during the setup asks first.
 - Check in Settings can be canceled.
 - .cadstudio/replaced/ keeps only the newest five copies of each kind.
+- A project opens with the cursor in the message box, and Ctrl+comma there opens Settings.
+- The header says "Setup not finished", not "Ready", while the modeling tools are missing.
+- Return on the Quit question keeps CAD Studio working.
+- Parameters read as words, such as "Lid clearance".
+- The empty drawing no longer repeats the hint of the empty model, and the message box's hint is no longer cut off.
 
 ## 1.4.1 (2026-12-24)
 

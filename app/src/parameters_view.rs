@@ -286,7 +286,7 @@ fn parameter_row<'a>(
         .spacing(0)
         .align_y(Alignment::Center)
         .push(
-            text(name.to_string())
+            text(crate::version_menu::readable_name(name))
                 .font(cosmic::font::mono())
                 .size(NAME_TEXT)
                 .line_height(line_height(NAME_LINE))

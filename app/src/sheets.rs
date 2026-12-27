@@ -237,8 +237,8 @@ pub fn view_quit<'a, M: Clone + 'static>(working: usize, cancel: M, quit: M) -> 
     let actions = Row::new()
         .spacing(ui::button::ACTION_GAP)
         .push(Space::new().width(Length::Fill))
-        .push(ui::button::push(fl!("annulla"), Some(cancel)))
-        .push(push_as(PushRole::Default, fl!("esci"), Some(quit)));
+        .push(ui::button::push(fl!("esci"), Some(quit)))
+        .push(push_as(PushRole::Default, fl!("close-keep"), Some(cancel)));
     let stack = Column::new()
         .spacing(14)
         .push(headline(fl!("quit-title")))

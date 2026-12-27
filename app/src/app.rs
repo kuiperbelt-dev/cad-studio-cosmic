@@ -459,14 +459,12 @@ impl Application for CadStudio {
             Message::WindowMenu(id) => cosmic::iced::window::show_system_menu(id),
             Message::WindowOpened(id) => {
                 let listen = window::run(id, crate::raise::listen).discard();
-                // a kept message can be sent with Return straight away, unless
-                // a sheet is up and Return is its button's
+                // a project opens ready to type in, unless a sheet is up and
+                // Return is its button's
                 if sheet_up(self) {
                     return listen;
                 }
-                let draft =
-                    matches!(self.windows.get(&id), Some(WindowKind::Project(p)) if p.has_draft());
-                if !draft {
+                if !matches!(self.windows.get(&id), Some(WindowKind::Project(_))) {
                     return listen;
                 }
                 Task::batch([
@@ -1625,11 +1623,9 @@ impl CadStudio {
                 SheetKey::Cancel => Message::AdoptDismissed,
             });
         }
+        // Return keeps working: quitting takes a press on its button
         if self.quit_asked == Some(id) {
-            return Some(match role {
-                SheetKey::Default => Message::QuitConfirmed,
-                SheetKey::Cancel => Message::QuitDismissed,
-            });
+            return Some(Message::QuitDismissed);
         }
         match kind {
             WindowKind::Welcome => {
@@ -3685,7 +3681,7 @@ mod shell_behavior {
         assert_eq!(f.app.quit_asked, Some(ids[1]), "asked where it was given");
         assert!(matches!(
             f.app.sheet_key_message(ids[1], SheetKey::Default),
-            Some(Message::QuitConfirmed)
+            Some(Message::QuitDismissed)
         ));
         assert!(f.app.sheet_key_message(ids[0], SheetKey::Default).is_none());
         // a held Ctrl+Q repeats, and one in another window asks there
