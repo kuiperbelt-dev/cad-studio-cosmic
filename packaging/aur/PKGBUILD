@@ -13,7 +13,7 @@ pkgver=1.0.0
 pkgrel=1
 pkgdesc='Describe a part, get a printable model: CAD Studio for the COSMIC desktop'
 arch=('x86_64')
-url='https://prestonbrown.github.io/cad-studio-cosmic/'
+url='https://kuiperbelt-dev.github.io/cad-studio-cosmic/'
 license=('MIT')
 depends=('zip' 'xdg-utils' 'vulkan-icd-loader' 'libxkbcommon' 'wayland' 'fontconfig')
 optdepends=('uv: creates the build123d virtual environment'
@@ -22,7 +22,7 @@ optdepends=('uv: creates the build123d virtual environment'
 provides=('cad-studio')
 conflicts=('cad-studio-cosmic')
 options=('!strip')
-source=("cad-studio-cosmic-$pkgver-x86_64.tar.gz::https://github.com/prestonbrown/cad-studio-cosmic/releases/download/v$pkgver/cad-studio-cosmic-$pkgver-x86_64.tar.gz")
+source=("cad-studio-cosmic-$pkgver-x86_64.tar.gz::https://github.com/kuiperbelt-dev/cad-studio-cosmic/releases/download/v$pkgver/cad-studio-cosmic-$pkgver-x86_64.tar.gz")
 sha256sums=('SKIP')
 
 package() {

@@ -8,7 +8,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 log() { echo "$(date +%H:%M:%S.%3N) $*"; }
-app_id=net.brownhouse.CadStudio
+app_id=dev.kuiperbelt.CadStudio
 version=$(cargo pkgid -p app | sed 's/.*[@#]//')
 target=${CARGO_TARGET_DIR:-$root/target}
 dist=$root/dist

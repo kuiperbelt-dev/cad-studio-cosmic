@@ -57,6 +57,7 @@ pub mod activity;
 pub mod app;
 pub mod attachments;
 pub mod bridge;
+pub mod carried;
 pub mod chat;
 pub mod chat_view;
 pub mod cli;

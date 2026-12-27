@@ -570,7 +570,7 @@ pub fn present<'a, M: Clone + 'a>(
 
 /// The app icon's freedesktop name, which the desktop file and the
 /// installed icon carry. Keep in sync with `CadStudio::APP_ID`.
-pub const APP_ICON: &str = "net.brownhouse.CadStudio";
+pub const APP_ICON: &str = "dev.kuiperbelt.CadStudio";
 
 /// PythonSetupSheet messages. The driver kicks are the shell's: it acts on
 /// `Install` (reinstall through the engine seams) and folds `Event`s into

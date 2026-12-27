@@ -7,7 +7,7 @@
 #   install-check.sh [profile]      profile defaults to dev (cargo profile names)
 set -u
 profile=${1:-dev}
-app_id=net.brownhouse.CadStudio
+app_id=dev.kuiperbelt.CadStudio
 local_dir=$HOME/.local
 fail=0
 log() { echo "$(date +%H:%M:%S.%3N) $*"; }

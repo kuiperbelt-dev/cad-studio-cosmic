@@ -9,7 +9,7 @@
 set -eu
 dest=${1:?usage: stage.sh <dest>}
 root=$(cd "$(dirname "$0")/../.." && pwd)
-app_id=net.brownhouse.CadStudio
+app_id=dev.kuiperbelt.CadStudio
 exec_path=${EXEC:-/usr/bin/cad-studio}
 version=${VERSION:-$(cd "$root" && cargo pkgid -p app | sed 's/.*[@#]//')}
 
@@ -19,6 +19,10 @@ for size in 128 256 512; do mkdir -p "$share/icons/hicolor/${size}x${size}/apps"
 mkdir -p "$share/applications" "$share/metainfo"
 sed -e "s|@BIN@|$exec_path|" "$root/app/resources/packaging/$app_id.desktop" \
     > "$share/applications/$app_id.desktop"
+# the entry under the earlier ID, hidden, for dock pins
+old_id=net.brownhouse.CadStudio
+sed -e "s|@BIN@|$exec_path|" "$root/app/resources/packaging/before/$old_id.desktop" \
+    > "$share/applications/$old_id.desktop"
 sed -e "s|@CARGO_PKG_VERSION@|$version|" "$root/app/resources/packaging/$app_id.metainfo.xml" \
     > "$share/metainfo/$app_id.metainfo.xml"
 install -m 644 "$root/app/resources/app-icon-128.png" "$share/icons/hicolor/128x128/apps/$app_id.png"

@@ -13,6 +13,7 @@ use zbus::fdo::RequestNameFlags;
 use zbus::zvariant::Value;
 
 use crate::app::CadStudio;
+use crate::carried::BEFORE;
 
 /// How long the running copy has to answer a launch.
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
@@ -107,8 +108,17 @@ pub fn start() -> Start {
         .map(|bus| bus.method_timeout(ANSWER_LIMIT))
         .and_then(Builder::build);
     match bus {
-        Ok(bus) => start_on(bus, CadStudio::APP_ID, &Launch::own()),
+        Ok(bus) => start_beside(bus, BEFORE, CadStudio::APP_ID, &Launch::own()),
         Err(_) => Start::Apart,
+    }
+}
+
+/// [`start_on`], after offering the launch to a copy under the ID `before`,
+/// which may still be open after an update.
+fn start_beside(bus: Connection, before: &str, name: &str, launch: &Launch) -> Start {
+    match ask(&bus, before, launch) {
+        Answer::Taken => Start::HandedOver,
+        Answer::NoCopy | Answer::Silent => start_on(bus, name, launch),
     }
 }
 
@@ -211,7 +221,8 @@ mod tests {
         assert_eq!(version(None), None);
     }
 
-    /// A bus of the test's own, which ends with it.
+    /// A bus of the test's own, which ends with it. Its config names no
+    /// service folders, so nothing is started on it.
     struct Bus {
         daemon: std::process::Child,
         address: String,
@@ -220,8 +231,19 @@ mod tests {
     impl Bus {
         fn start() -> Self {
             use std::io::BufRead;
+            let dir = tempfile::tempdir().unwrap();
+            let config = dir.path().join("bus.conf");
+            std::fs::write(
+                &config,
+                "<busconfig><type>session</type>\
+                 <listen>unix:tmpdir=/tmp</listen>\
+                 <policy context=\"default\"><allow send_destination=\"*\"/>\
+                 <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>",
+            )
+            .unwrap();
             let mut daemon = std::process::Command::new("dbus-daemon")
-                .args(["--session", "--nofork", "--print-address=1"])
+                .arg(format!("--config-file={}", config.display()))
+                .args(["--nofork", "--print-address=1"])
                 .stdout(std::process::Stdio::piped())
                 .spawn()
                 .expect("dbus-daemon, which this test needs, starts");
@@ -275,6 +297,27 @@ mod tests {
         let hung = bus.connect().name(NAME).unwrap().build().unwrap();
         let _unread = zbus::blocking::MessageIterator::from(&hung);
         assert_eq!(ask(&asking, NAME, &launch), Answer::Silent);
+    }
+
+    #[test]
+    fn a_launch_reaches_a_copy_still_open_under_the_earlier_id() {
+        const BEFORE: &str = "org.example.CadStudioBefore";
+        const NAME: &str = "org.example.CadStudioTest";
+        let bus = Bus::start();
+        let launch = launch(Some("1.3.0"), None);
+        let _old = bus
+            .connect()
+            .serve_at(
+                "/org/example/CadStudioBefore",
+                cosmic::DbusActivation::new(),
+            )
+            .unwrap()
+            .name(BEFORE)
+            .unwrap()
+            .build()
+            .unwrap();
+        let start = start_beside(bus.connect().build().unwrap(), BEFORE, NAME, &launch);
+        assert!(matches!(start, Start::HandedOver));
     }
 
     #[test]

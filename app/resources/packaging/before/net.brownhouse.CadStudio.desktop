@@ -1,0 +1,11 @@
+# The app under its ID up to version 1.4.1, for what still names it: a pin in
+# the dock. No StartupWMClass and no MimeType: this entry offers itself
+# nowhere. Goes away with version 1.4.4.
+[Desktop Entry]
+Type=Application
+Name=CAD Studio
+Exec=@BIN@
+Icon=dev.kuiperbelt.CadStudio
+Terminal=false
+NoDisplay=true
+StartupNotify=true

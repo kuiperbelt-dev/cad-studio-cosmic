@@ -26,6 +26,8 @@ fn main() -> cosmic::iced::Result {
             std::process::exit(2);
         }
     }
+    // Before anything reads them.
+    app::carried::take_over();
     // A drive script belongs to the copy it was started with.
     let alone = std::env::var_os("CAD_STUDIO_DRIVE").is_some();
     let start = if alone {

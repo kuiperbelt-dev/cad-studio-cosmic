@@ -31,7 +31,7 @@ It is a Rust port of [cad-studio](https://github.com/filippofinke/cad-studio) by
 
 ## Install
 
-Packages for x86_64 are on the [releases page](https://github.com/prestonbrown/cad-studio-cosmic/releases),
+Packages for x86_64 are on the [releases page](https://github.com/kuiperbelt-dev/cad-studio-cosmic/releases),
 with `SHA256SUMS`.
 
 | Package | Install |
@@ -61,10 +61,10 @@ Ctrl+? lists every key. `cad-studio --help` lists the command line options.
 | `~/.config/cad-studio/settings.json` | Settings |
 | `~/.local/share/cad-studio/` | The Python environment |
 | `~/.cache/cad-studio/` | Cached drawing views |
-| `~/.config/cosmic/net.brownhouse.CadStudio/` | Recent projects and window state |
+| `~/.config/cosmic/dev.kuiperbelt.CadStudio/` | Recent projects and window state |
 
 The Flatpak keeps the settings, the Python environment and the cache under
-`~/.var/app/net.brownhouse.CadStudio/`.
+`~/.var/app/dev.kuiperbelt.CadStudio/`.
 
 ## What it connects to
 
@@ -90,7 +90,7 @@ You need a Rust toolchain that supports edition 2024, [`just`](https://github.co
 libinput, udev, libseat, GBM and EGL.
 
 ```sh
-git clone https://github.com/prestonbrown/cad-studio-cosmic
+git clone https://github.com/kuiperbelt-dev/cad-studio-cosmic
 cd cad-studio-cosmic
 just install      # release build, installed into ~/.local
 just uninstall    # removes what install added

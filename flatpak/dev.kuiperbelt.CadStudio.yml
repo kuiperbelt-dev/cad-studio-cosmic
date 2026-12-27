@@ -1,4 +1,4 @@
-id: net.brownhouse.CadStudio
+id: dev.kuiperbelt.CadStudio
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 base: com.system76.Cosmic.BaseApp
@@ -21,6 +21,8 @@ finish-args:
   # Projects live anywhere under the home folder, and the agent on the host
   # reads and writes the same folders.
   - --filesystem=home
+  # The settings of the Flatpak under its earlier ID, copied over on the first start.
+  - --filesystem=~/.var/app/net.brownhouse.CadStudio/config/cad-studio:ro
   # The printers set up in slicers installed as Flatpaks, which the line above
   # does not reach: their settings, and the presets Bambu Studio comes with.
   - --filesystem=~/.var/app/com.bambulab.BambuStudio/config/BambuStudio:ro

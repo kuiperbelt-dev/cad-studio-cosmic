@@ -47,7 +47,7 @@ const FLATPAK_INFO: &str = "/.flatpak-info";
 
 /// The manifest's app id, quoted in the message shown when the sandbox
 /// cannot reach the host.
-const APP_ID: &str = "net.brownhouse.CadStudio";
+const APP_ID: &str = "dev.kuiperbelt.CadStudio";
 
 /// How host programs start.
 #[derive(Debug, Clone, PartialEq, Eq)]

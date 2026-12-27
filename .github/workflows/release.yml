@@ -88,7 +88,7 @@ jobs:
       # install them on a runner with no session bus.
       - name: Install the runtime and SDK
         run: |
-          manifest=flatpak/net.brownhouse.CadStudio.yml
+          manifest=flatpak/dev.kuiperbelt.CadStudio.yml
           base=$(sed -n 's/^base: *//p' "$manifest")
           base_version=$(sed -n 's/^base-version: *//p' "$manifest")
           runtime_version=$(sed -n "s/^runtime-version: *'*\([^']*\)'*/\1/p" "$manifest")

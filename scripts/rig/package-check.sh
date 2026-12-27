@@ -24,7 +24,7 @@ case $group in
     *) echo "usage: package-check.sh [core|flatpak|all]" >&2; exit 2 ;;
 esac
 want() { [ "$group" = all ] || [ "$group" = "$1" ]; }
-app_id=net.brownhouse.CadStudio
+app_id=dev.kuiperbelt.CadStudio
 pkg=cad-studio-cosmic
 fail=0
 log() { echo "$(date +%H:%M:%S.%3N) $*"; }
