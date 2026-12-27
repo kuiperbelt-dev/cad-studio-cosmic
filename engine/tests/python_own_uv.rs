@@ -38,8 +38,10 @@ esac
 
 fn wheel() -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let stored =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    // the same bytes every time
+    let stored = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .last_modified_time(zip::DateTime::default());
     zip.start_file("uv-9.9.9.data/scripts/uv", stored).unwrap();
     zip.write_all(FAKE_UV.as_bytes()).unwrap();
     // room for a connection to be lost partway

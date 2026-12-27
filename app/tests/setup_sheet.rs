@@ -145,7 +145,7 @@ fn sheet_strings_match_the_en_catalog() {
     app::localize::select("en");
     assert_eq!(
         app::localize::lookup("installazione-componenti"),
-        "Installing Components"
+        "Python Components"
     );
     assert_eq!(
         app::localize::lookup(
