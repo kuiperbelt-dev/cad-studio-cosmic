@@ -570,3 +570,4 @@ close-title = Still working
 close-text = Closing stops it.
 close-stop = Stop and close
 close-keep = Keep working
+chat-unreadable = The earlier conversation can’t be read. The file was kept.

@@ -570,3 +570,4 @@ close-title = Es wird noch gearbeitet
 close-text = Beim Schließen wird abgebrochen.
 close-stop = Abbrechen und schließen
 close-keep = Weiterarbeiten
+chat-unreadable = Das frühere Gespräch kann nicht gelesen werden. Die Datei wurde aufbewahrt.

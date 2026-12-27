@@ -274,6 +274,33 @@ pub fn load_chat(project_root: &Path) -> Result<Vec<ChatMessage>, ProjectStoreEr
     Ok(serde_json::from_str(&json)?)
 }
 
+/// A chat.json or project.json that is there but cannot be read is moved
+/// aside before anything writes over it. Returns where the chat went.
+pub fn keep_unreadable_files(project_root: &Path) -> Option<PathBuf> {
+    if load_metadata(project_root).is_err() {
+        move_aside(&folder::metadata_path(project_root));
+    }
+    match load_chat(project_root) {
+        Ok(_) => None,
+        Err(_) => move_aside(&folder::chat_path(project_root)),
+    }
+}
+
+/// Rename `path` to the first free `<name>.damaged[-n]`; `None` when there is
+/// nothing there.
+fn move_aside(path: &Path) -> Option<PathBuf> {
+    if !path.is_file() {
+        return None;
+    }
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let aside = std::iter::once(format!("{name}.damaged"))
+        .chain((2..).map(|n| format!("{name}.damaged-{n}")))
+        .map(|name| path.with_file_name(name))
+        .find(|candidate| !candidate.exists())?;
+    std::fs::rename(path, &aside).ok()?;
+    Some(aside)
+}
+
 /// The name becomes a folder inside the parent directory, so it must be
 /// non-empty and must not hide the project (leading dot) or escape the parent
 /// ("/"); ":" is rejected as the classic HFS+/Windows path separator.

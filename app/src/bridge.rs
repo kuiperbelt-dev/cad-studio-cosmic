@@ -137,19 +137,24 @@ fn undo_unfinished_turn(root: &Path) -> bool {
         return false;
     }
     let _ = turn_backup::end(root);
+    note(root, fl!("stopped-unchanged"), None);
+    true
+}
+
+/// A line of the app's own at the end of the stored chat.
+fn note(root: &Path, text: String, detail: Option<String>) {
     let mut chat = store::load_chat(root).unwrap_or_default();
     chat.push(ChatMessage {
         id: Uuid::new_v4(),
         role: Role::System,
-        text: fl!("stopped-unchanged"),
+        text,
         date: OffsetDateTime::now_utc(),
         tool: None,
-        detail: None,
+        detail,
         action: None,
         attachments: Vec::new(),
     });
     let _ = store::save_chat(root, &chat);
-    true
 }
 
 fn roll_back(root: &Path) -> bool {
@@ -460,6 +465,9 @@ impl Bridge {
         let root = root.into();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (msg_tx, msg_rx) = unbounded();
+        if let Some(kept) = store::keep_unreadable_files(&root) {
+            note(&root, fl!("chat-unreadable"), Some(kept.display().to_string()));
+        }
         let cut_off = undo_unfinished_turn(&root);
         let mut loaded = Pipeline::load(&root);
         if cut_off {

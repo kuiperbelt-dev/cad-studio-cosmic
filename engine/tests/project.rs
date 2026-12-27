@@ -324,3 +324,24 @@ fn a_plate_printer_that_cannot_be_read_takes_nothing_else_with_it() {
     assert_eq!(read.plate_printers.len(), 1);
     assert!(!read.opens_without_printer);
 }
+
+#[test]
+fn unreadable_files_are_moved_aside_not_written_over() {
+    use engine::project::store::{keep_unreadable_files, save_chat};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert_eq!(keep_unreadable_files(root), None, "nothing there yet");
+    std::fs::create_dir_all(root.join(".cadstudio")).unwrap();
+    for (n, kept) in ["chat.json.damaged", "chat.json.damaged-2"].iter().enumerate() {
+        let text = format!("[{{ broken {n}");
+        std::fs::write(root.join(".cadstudio/chat.json"), &text).unwrap();
+        assert_eq!(
+            keep_unreadable_files(root),
+            Some(root.join(".cadstudio").join(kept))
+        );
+        save_chat(root, &[]).unwrap();
+        let aside = std::fs::read_to_string(root.join(".cadstudio").join(kept)).unwrap();
+        assert_eq!(aside, text);
+        assert_eq!(keep_unreadable_files(root), None, "a good chat stays");
+    }
+}
