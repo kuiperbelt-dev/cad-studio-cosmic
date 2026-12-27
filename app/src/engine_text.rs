@@ -44,6 +44,9 @@ pub fn install_error(error: &InstallError) -> String {
         }
         InstallError::DownloadFailed { .. } => fl!("download-failed"),
         InstallError::DownloadMismatch => fl!("download-mismatch"),
+        InstallError::ConnectionLost => fl!("connection-lost"),
+        InstallError::DownloadRefused => fl!("download-refused"),
+        InstallError::PythonDownloadsOff => fl!("python-downloads-off"),
         InstallError::DiskFull => fl!("disk-full"),
         InstallError::SaveFailed { error } => fl!("download-not-saved", error = error.as_str()),
         InstallError::SpawnFailed { command, error } => format!("{command}: {error}"),
@@ -54,7 +57,7 @@ pub fn install_error(error: &InstallError) -> String {
 /// `Missing` has none upstream.
 pub fn env_failure(failure: &EnvFailure) -> String {
     match failure {
-        EnvFailure::Missing => String::new(),
+        EnvFailure::Missing | EnvFailure::Canceled => String::new(),
         EnvFailure::CheckFailed => {
             fl!("l-ambiente-python-esiste-ma-build123d-o-matplotlib-non-si-importano")
         }
@@ -191,7 +194,7 @@ mod tests {
             install_error(&InstallError::CommandFailed {
                 command: "uv".into()
             }),
-            "The command “uv” failed. Check the log for details."
+            "The installation didn’t finish. Show Details says why."
         );
         assert_eq!(env_failure(&EnvFailure::Missing), "");
         assert_eq!(

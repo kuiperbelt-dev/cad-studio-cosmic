@@ -45,7 +45,7 @@ fn events_reduce_to_sheet_state() {
     ))));
     assert_eq!(
         f.state,
-        EnvState::Failed("The command “uv” failed. Check the log for details.".into())
+        EnvState::Failed("The installation didn’t finish. Show Details says why.".into())
     );
     // CheckFailed localizes its catalog label into Failed
     f.apply(&EnvEvent::Finished(Err(EnvFailure::CheckFailed)));
@@ -151,7 +151,7 @@ fn sheet_strings_match_the_en_catalog() {
         app::localize::lookup(
             "cad-studio-usa-un-ambiente-python-dedicato-con-build123d-matplotlib-e-numpy-per-generare-modelli-e-tavole-tecniche-l-installazione-scarica-circa-200-mb"
         ),
-        "CAD Studio uses a dedicated Python environment with build123d, matplotlib and numpy to generate models and technical drawings. The installation downloads about 200 MB."
+        "CAD Studio uses a dedicated Python environment with build123d, matplotlib and numpy to generate models and technical drawings. The installation downloads about 340 MB and takes about 1.1 GB of disk space."
     );
     assert_eq!(app::localize::lookup("mostra-dettagli"), "Show Details");
     assert_eq!(app::localize::lookup("fine"), "Done");
@@ -186,5 +186,58 @@ fn python_sheet_view_builds_in_every_button_shape() {
         let _ = app::sheets::view_python_setup(&sheet);
         sheet.shows_log = true;
         let _ = app::sheets::view_python_setup(&sheet);
+    }
+}
+
+#[test]
+fn a_lost_connection_is_said_in_plain_words_with_the_button_to_press() {
+    app::localize::select("en");
+    let mut sheet = SetupSheetState::new();
+    sheet.apply(&EnvEvent::Finished(Err(EnvFailure::InstallFailed(
+        InstallError::ConnectionLost,
+    ))));
+    assert_eq!(
+        sheet.state,
+        EnvState::Failed(
+            "The internet connection was lost. Check it, then press Try Again.".into()
+        )
+    );
+    assert_eq!(app::sheets::install_label(&sheet.state), "Try Again");
+    assert_eq!(app::sheets::install_label(&EnvState::Missing), "Install");
+}
+
+#[test]
+fn a_canceled_install_offers_install_again_with_an_empty_bar() {
+    let mut sheet = SetupSheetState::new();
+    sheet.begin_installing();
+    sheet.apply(&EnvEvent::Progress {
+        value: 0.25,
+        step: EnvStep::InstallingPackages,
+    });
+    sheet.apply(&EnvEvent::Silent(true));
+    assert!(sheet.silent);
+    sheet.apply(&EnvEvent::Finished(Err(EnvFailure::Canceled)));
+    assert_eq!(
+        (sheet.state.clone(), sheet.progress),
+        (EnvState::Missing, 0.0)
+    );
+    sheet.begin_installing();
+    assert!(!sheet.silent);
+}
+
+/// Measured from an empty computer: 336 MB downloaded, 1.1 GB on disk.
+#[test]
+fn the_setup_says_what_is_really_downloaded_and_used() {
+    for (language, down, disk) in [
+        ("de", "340 MB", "1,1 GB"),
+        ("fr", "340 Mo", "1,1 Go"),
+        ("it", "340 MB", "1,1 GB"),
+        ("en", "340 MB", "1.1 GB"),
+    ] {
+        app::localize::select(language);
+        let text = app::fl!(
+            "cad-studio-usa-un-ambiente-python-dedicato-con-build123d-matplotlib-e-numpy-per-generare-modelli-e-tavole-tecniche-l-installazione-scarica-circa-200-mb"
+        );
+        assert!(text.contains(down) && text.contains(disk), "{text}");
     }
 }

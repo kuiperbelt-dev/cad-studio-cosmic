@@ -27,13 +27,15 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use crate::agent::locator::{self, shell_env};
-use crate::host::{self, HostCommand};
-use crate::processes::{Line, RunningProcess, spawn_streaming};
+use crate::host::{self, HostCommand, PidSpace};
+use crate::processes::{self, Line, RunningProcess, spawn_streaming};
 use crate::python::uv::OwnUv;
 
 /// The packages every venv install gets, upstream order
@@ -108,6 +110,13 @@ pub enum InstallError {
     DownloadFailed { detail: String },
     /// What arrived does not have the pinned SHA-256; it was deleted.
     DownloadMismatch,
+    /// The network went away while something was downloading.
+    ConnectionLost,
+    /// The download server answered with an error.
+    DownloadRefused,
+    /// The computer's own uv is set never to download Python, and there is
+    /// none it may use.
+    PythonDownloadsOff,
     /// The download found no room on the disk.
     DiskFull,
     /// The download could not be written; `error` is the OS error text.
@@ -168,7 +177,13 @@ pub struct InstallStep {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EnvEvent {
     Log(EnvLog),
-    Progress { value: f64, step: EnvStep },
+    Progress {
+        value: f64,
+        step: EnvStep,
+    },
+    /// Nothing has arrived for [`QUIET`] while downloading (`true`), or
+    /// something has again (`false`).
+    Silent(bool),
     Finished(Result<EnvReady, EnvFailure>),
 }
 
@@ -187,6 +202,9 @@ pub enum EnvFailure {
         version: String,
     },
     InstallFailed(InstallError),
+    /// [`EnvHandle::cancel`] was notified: every program is gone and so is
+    /// the half-made environment. What was downloaded stays.
+    Canceled,
     /// Programs cannot start on the host at all (a Flatpak without the
     /// permission to); the text says how to grant it.
     HostUnavailable(String),
@@ -196,6 +214,8 @@ pub enum EnvFailure {
 /// turns — senders await, so a draining reader paces the install.
 pub struct EnvHandle {
     pub events: mpsc::Receiver<EnvEvent>,
+    /// `notify_one` stops an install; a check ignores it.
+    pub cancel: Arc<Notify>,
 }
 
 /// The canonical app-wide venv location, `<data_dir>/venv`
@@ -412,6 +432,11 @@ pub fn command_probe() -> Probe {
     })
 }
 
+/// There while an install has not finished, beside `dir`.
+fn unfinished(dir: &Path) -> PathBuf {
+    dir.with_extension("installing")
+}
+
 /// Checks an existing venv (PythonEnvironment.check:34-47): a
 /// non-executable interpreter fails with [`EnvFailure::Missing`] without
 /// running anything (upstream's `.missing`), otherwise the verification
@@ -451,31 +476,142 @@ pub fn check(dir: &Path, spawn: &Spawn) -> EnvHandle {
 /// error line in the log before [`EnvEvent::Finished`]. `own` is the uv the
 /// app fetches when the machine has neither uv nor a usable Python.
 pub fn install(dir: &Path, spawn: &Spawn, probe: &Probe, own: Option<&OwnUv>) -> EnvHandle {
+    install_quiet_after(QUIET, dir, spawn, probe, own)
+}
+
+/// [`install`] with its own measure of a silent download.
+pub fn install_quiet_after(
+    quiet: Duration,
+    dir: &Path,
+    spawn: &Spawn,
+    probe: &Probe,
+    own: Option<&OwnUv>,
+) -> EnvHandle {
     let (events, handle) = channel();
+    let cancel = Arc::clone(&handle.cancel);
     let dir = dir.to_path_buf();
     let spawn = Arc::clone(spawn);
     let probe = Arc::clone(probe);
     let own = own.cloned();
     tokio::spawn(async move {
-        let outcome = install_run(&dir, &spawn, &probe, own.as_ref(), &events).await;
+        let activity = Activity::default();
+        let outcome = tokio::select! {
+            outcome = install_run(&dir, &spawn, &probe, own.as_ref(), &events, &activity) => outcome,
+            () = cancel.notified() => {
+                activity.stop().await;
+                if let Some(own) = &own {
+                    own.clear_partial();
+                }
+                let dir = dir.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = fs::remove_file(unfinished(&dir));
+                    fs::remove_dir_all(dir)
+                })
+                .await;
+                Err(EnvFailure::Canceled)
+            }
+            () = activity.watch(quiet, &events) => unreachable!("the watch never ends"),
+        };
         let _ = events.send(EnvEvent::Finished(outcome)).await;
     });
     handle
 }
 
-/// Removes `dir` and what the app's own uv downloaded, ignoring errors,
-/// then installs (PythonEnvironment.reinstall:49-52).
+/// Removes `dir`, ignoring errors, then installs. What was downloaded
+/// before is used again: this is the setup sheet's Install and Try Again.
 pub fn reinstall(dir: &Path, spawn: &Spawn, probe: &Probe, own: Option<&OwnUv>) -> EnvHandle {
     let _ = fs::remove_dir_all(dir);
+    install(dir, spawn, probe, own)
+}
+
+/// [`reinstall`] that also discards what the app's own uv downloaded: the
+/// Reinstall in Settings, for when something downloaded is broken.
+pub fn start_over(dir: &Path, spawn: &Spawn, probe: &Probe, own: Option<&OwnUv>) -> EnvHandle {
     if let Some(own) = own {
         own.clear_downloads();
     }
-    install(dir, spawn, probe, own)
+    reinstall(dir, spawn, probe, own)
 }
 
 fn channel() -> (mpsc::Sender<EnvEvent>, EnvHandle) {
     let (sender, events) = mpsc::channel(256);
-    (sender, EnvHandle { events })
+    let cancel = Arc::default();
+    (sender, EnvHandle { events, cancel })
+}
+
+/// How long a download may send nothing before the person is told.
+pub const QUIET: Duration = Duration::from_secs(30);
+
+/// Fewer bytes than this in [`QUIET`] is silence: a waiting program still
+/// writes a little.
+const TRICKLE: u64 = 16 * 1024;
+
+/// What an install is doing right now, for stopping it and for noticing a
+/// download that has gone silent.
+#[derive(Default)]
+pub(super) struct Activity {
+    /// The step's program.
+    child: Mutex<Option<u32>>,
+    downloading: AtomicBool,
+    /// Bytes this process has received itself.
+    pub(super) received: AtomicU64,
+}
+
+impl Activity {
+    fn child(&self) -> Option<u32> {
+        *self.child.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set_child(&self, pid: Option<u32>) {
+        *self.child.lock().unwrap_or_else(|e| e.into_inner()) = pid;
+    }
+
+    /// Interrupts the step's program and everything it started, and kills
+    /// what has not ended shortly after.
+    async fn stop(&self) {
+        let Some(pid) = self.child() else { return };
+        // flatpak-spawn passes an interrupt on to the host's process group
+        let pids = processes::tree(pid);
+        for pid in &pids {
+            let _ = host::signal(*pid, "-INT", PidSpace::Local);
+        }
+        let _ = tokio::task::spawn_blocking(move || {
+            processes::finish_off(&pids, Duration::from_secs(2));
+            processes::finish_off(&pids, Duration::from_secs(2));
+        })
+        .await;
+    }
+
+    /// Bytes downloaded or written so far; `None` when that cannot be seen.
+    fn bytes(&self) -> Option<u64> {
+        let own = self.received.load(Ordering::Relaxed);
+        match self.child() {
+            None => Some(own),
+            // the host's program cannot be looked at from the sandbox
+            Some(_) if host::through_portal() => None,
+            Some(pid) => Some(own + processes::bytes_written(pid)),
+        }
+    }
+
+    async fn watch(&self, quiet: Duration, events: &mpsc::Sender<EnvEvent>) {
+        let tick = (quiet / 10).min(Duration::from_secs(1));
+        let (mut mark, mut since, mut silent) = (0, Instant::now(), false);
+        loop {
+            tokio::time::sleep(tick).await;
+            let bytes = self.bytes();
+            let alive = !self.downloading.load(Ordering::Relaxed)
+                || bytes.is_none_or(|bytes| bytes.abs_diff(mark) >= TRICKLE);
+            if alive {
+                mark = bytes.unwrap_or_default();
+                since = Instant::now();
+            }
+            let now = !alive && (silent || since.elapsed() >= quiet);
+            if now != silent {
+                silent = now;
+                let _ = events.send(EnvEvent::Silent(silent)).await;
+            }
+        }
+    }
 }
 
 /// The check's outcome plus, on failure, the log line the setup sheet's
@@ -489,7 +625,8 @@ async fn check_run(dir: &Path, spawn: &Spawn) -> CheckOutcome {
         return Err((EnvFailure::HostUnavailable(message.clone()), Some(message)));
     }
     let interpreter = interpreter_path(dir);
-    if !locator::is_executable_file(&interpreter) {
+    // an install the app was closed under left only part of an environment
+    if unfinished(dir).exists() || !locator::is_executable_file(&interpreter) {
         // Upstream's .missing: no process runs and the versions cell keeps
         // whatever a previous verification wrote.
         return Err((EnvFailure::Missing, None));
@@ -539,6 +676,7 @@ async fn install_run(
     probe: &Probe,
     own: Option<&OwnUv>,
     events: &mpsc::Sender<EnvEvent>,
+    activity: &Activity,
 ) -> Result<EnvReady, EnvFailure> {
     let env = shell_env();
     if let Some(parent) = dir.parent().filter(|parent| !parent.as_os_str().is_empty()) {
@@ -559,8 +697,19 @@ async fn install_run(
                     };
                     if !locator::is_executable_file(&own.program()) {
                         advance(events, 0.06, EnvStep::DownloadingInstaller).await;
-                        if let Err(error) = own.fetch(events, (0.06, 0.1)).await {
-                            return Err(fail(events, 0.06, error).await);
+                        activity.downloading.store(true, Ordering::Relaxed);
+                        let fetch = own.fetch(events, (0.06, 0.1), &activity.received);
+                        if let Err(error) = fetch.await {
+                            let named = match &error {
+                                InstallError::DownloadFailed { detail } => {
+                                    let _ = events
+                                        .send(EnvEvent::Log(EnvLog::Text(detail.clone())))
+                                        .await;
+                                    cause(detail)
+                                }
+                                _ => None,
+                            };
+                            return Err(fail(events, 0.06, named.unwrap_or(error)).await);
                         }
                     }
                     fetched = Some(own);
@@ -574,12 +723,19 @@ async fn install_run(
         }
     };
     let cwd = work_dir(dir).to_path_buf();
+    let _ = fs::write(unfinished(dir), "");
     for step in &steps {
         advance(events, step.progress, step.step).await;
-        if let Err(failure) = run_step(step, &cwd, spawn, events).await {
+        let downloads = matches!(
+            step.step,
+            EnvStep::CreatingVenvWithUv | EnvStep::UpgradingPip | EnvStep::InstallingPackages
+        );
+        activity.downloading.store(downloads, Ordering::Relaxed);
+        if let Err(failure) = run_step(step, &cwd, spawn, events, activity).await {
             return Err(fail(events, step.progress, failure).await);
         }
     }
+    activity.downloading.store(false, Ordering::Relaxed);
     advance(events, 0.95, EnvStep::Verifying).await;
     let verified = verify_direct(dir, &env)
         .await
@@ -588,6 +744,7 @@ async fn install_run(
     let Some((build123d_version, versions)) = verified else {
         return Err(fail(events, 0.95, InstallError::VerificationFailed).await);
     };
+    let _ = fs::remove_file(unfinished(dir));
     advance(events, 1.0, EnvStep::Installed).await;
     set_shared_versions(Some(versions.clone()));
     if let Some(own) = fetched {
@@ -597,6 +754,64 @@ async fn install_run(
         build123d_version,
         versions,
     })
+}
+
+/// The reason a failed program's (or download's) own words give, when they
+/// name one a person can do something about.
+fn cause(output: &str) -> Option<InstallError> {
+    const DISK: [&str; 4] = [
+        "no space left on device",
+        "os error 28",
+        "disk quota exceeded",
+        "os error 122",
+    ];
+    const REFUSED: [&str; 6] = [
+        "http status client error",
+        "http status server error",
+        "http status: 4",
+        "http status: 5",
+        "http error 4",
+        "http error 5",
+    ];
+    const NETWORK: [&str; 21] = [
+        "peer disconnected",
+        "end of file",
+        "the download stopped",
+        "no data for",
+        "error sending request",
+        "client error (connect)",
+        "dns error",
+        "tcp connect error",
+        "connection refused",
+        "connection reset",
+        "connection closed",
+        "connection aborted",
+        "network is unreachable",
+        "no route to host",
+        "timed out",
+        "error decoding response body",
+        "newconnectionerror",
+        "name resolution",
+        "readtimeouterror",
+        "connection broken",
+        "max retries exceeded",
+    ];
+    let output = output.to_lowercase();
+    if output.contains("python downloads are set to 'never'")
+        || output.contains("python-downloads = \"never\"")
+    {
+        return Some(InstallError::PythonDownloadsOff);
+    }
+    let has = |signs: &[&str]| signs.iter().any(|sign| output.contains(sign));
+    if has(&DISK) {
+        Some(InstallError::DiskFull)
+    } else if has(&REFUSED) {
+        Some(InstallError::DownloadRefused)
+    } else if has(&NETWORK) {
+        Some(InstallError::ConnectionLost)
+    } else {
+        None
+    }
 }
 
 /// Closes out a failed install (Swift:73-76): the step label flips to the
@@ -611,11 +826,6 @@ async fn fail(events: &mpsc::Sender<EnvEvent>, progress: f64, error: InstallErro
             step: EnvStep::InstallFailed,
         })
         .await;
-    if let InstallError::DownloadFailed { detail } = &error {
-        let _ = events
-            .send(EnvEvent::Log(EnvLog::Text(detail.clone())))
-            .await;
-    }
     let _ = events
         .send(EnvEvent::Log(EnvLog::Failure(error.clone())))
         .await;
@@ -690,6 +900,7 @@ async fn run_step(
     cwd: &Path,
     spawn: &Spawn,
     events: &mpsc::Sender<EnvEvent>,
+    activity: &Activity,
 ) -> Result<(), InstallError> {
     let InstallStep {
         progress,
@@ -710,13 +921,18 @@ async fn run_step(
         error: e.to_string(),
     })?;
     let RunningProcess {
+        pid,
         mut lines,
         exit_status,
         ..
     } = process;
+    activity.set_child(Some(pid));
     let mut progress = progress;
+    let mut said = String::new();
     while let Some(line) = lines.recv().await {
         let (Line::Stdout(text) | Line::Stderr(text)) = line;
+        said.push_str(&text);
+        said.push('\n');
         let _ = events.send(EnvEvent::Log(EnvLog::Text(text))).await;
         progress = nudge_progress(progress);
         let _ = events
@@ -726,14 +942,12 @@ async fn run_step(
             })
             .await;
     }
-    if exit_status
-        .await
-        .map(|status| status.success())
-        .unwrap_or(false)
-    {
+    let status = exit_status.await;
+    activity.set_child(None);
+    if status.map(|status| status.success()).unwrap_or(false) {
         Ok(())
     } else {
-        Err(InstallError::CommandFailed { command: name })
+        Err(cause(&said).unwrap_or(InstallError::CommandFailed { command: name }))
     }
 }
 
@@ -793,6 +1007,7 @@ async fn verify_direct(dir: &Path, env: &HashMap<String, String>) -> Option<(boo
                 .map(|(key, value)| (key.as_str(), value.as_str())),
         )
         .into_tokio()
+        .kill_on_drop(true)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

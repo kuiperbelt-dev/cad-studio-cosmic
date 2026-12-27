@@ -11,6 +11,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -116,6 +117,15 @@ impl OwnUv {
         }
     }
 
+    fn partial(&self) -> PathBuf {
+        self.home.join("download.part")
+    }
+
+    /// Removes what a download that was stopped left.
+    pub(super) fn clear_partial(&self) {
+        let _ = fs::remove_file(self.partial());
+    }
+
     /// Downloads, checks and unpacks the program. A failure leaves no partial
     /// file, and so does a caller that stops listening. `progress` runs from
     /// `from` to `to` with the bytes received.
@@ -123,10 +133,11 @@ impl OwnUv {
         &self,
         events: &mpsc::Sender<EnvEvent>,
         (from, to): (f64, f64),
+        seen: &AtomicU64,
     ) -> Result<(), InstallError> {
         fs::create_dir_all(&self.home).map_err(save_error)?;
-        let part = self.home.join("download.part");
-        let result = match self.download(&part, events, (from, to)).await {
+        let part = self.partial();
+        let result = match self.download(&part, events, (from, to), seen).await {
             Ok(()) => self.unpack(&part),
             Err(error) => Err(error),
         };
@@ -139,6 +150,7 @@ impl OwnUv {
         part: &Path,
         events: &mpsc::Sender<EnvEvent>,
         (from, to): (f64, f64),
+        seen: &AtomicU64,
     ) -> Result<(), InstallError> {
         let failed = |detail: String| InstallError::DownloadFailed { detail };
         let mut file = fs::File::create(part).map_err(save_error)?;
@@ -159,6 +171,7 @@ impl OwnUv {
                     file.write_all(&bytes).map_err(save_error)?;
                     hash.update(&bytes);
                     received += bytes.len() as u64;
+                    seen.fetch_add(bytes.len() as u64, Ordering::Relaxed);
                     if let Some(total) = total.filter(|total| *total > 0) {
                         let done = (received as f64 / total as f64).min(1.0);
                         let _ = events.try_send(EnvEvent::Progress {

@@ -2,6 +2,13 @@
 
 ## 1.4.2 (not released yet)
 
+- The first setup has a Cancel button. When a download sends nothing for 30 seconds it says so and offers Try Again.
+- Trying the setup again keeps what was already downloaded.
+- The setup gives the right size: about 340 MB to download and 1.1 GB on disk.
+- Build right after opening a project waits for the setup check, instead of saying Python setup is required.
+- Closing CAD Studio during the setup no longer gets a message about broken Python packages the next time; it offers to install.
+- Show Details opens at the newest line, where the reason is.
+- When the first setup fails, it says why in plain words, such as a lost internet connection or a full disk. The technical text is under Show Details.
 - Install on first start works on a computer without uv or Python 3.10 to 3.13, such as a new Ubuntu or Pop!_OS 26.04. CAD Studio downloads what it needs into its own folder.
 - A value typed in Parameters is built on Return and when you leave the field. Escape drops it. Return in other fields no longer goes to the chat box.
 - A change that does not build no longer gets a green tick or a version. The part shown says it is the last one that worked, and Export and Open in Slicer ask first. They wait while a turn or a build is running.

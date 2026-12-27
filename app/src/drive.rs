@@ -35,6 +35,7 @@
 //!                                 # Scrub <seconds> (the motion scrubber)
 //! python Close                    # the python setup sheet's Close
 //! python Install                  # the python setup sheet's Install
+//! python Cancel                   # ... its Cancel, and `python Retry`
 //! agent Close                     # the agent-missing sheet's Close
 //! settings <tab name>             # open (or focus) the settings window
 //!                                 # at Generale/Agente/Python/Avanzate —
@@ -323,6 +324,8 @@ pub fn parse(script: &str) -> Result<Vec<Step>, String> {
             "python" => match rest {
                 "Close" => Step::Msg(Message::PythonSheet(sheets::PythonMessage::Close)),
                 "Install" => Step::Msg(Message::PythonSheet(sheets::PythonMessage::Install)),
+                "Cancel" => Step::Msg(Message::PythonSheet(sheets::PythonMessage::Cancel)),
+                "Retry" => Step::Msg(Message::PythonSheet(sheets::PythonMessage::Retry)),
                 _ => return Err(format!("line {}: unknown python command", number + 1)),
             },
             "agent" => match rest {

@@ -444,3 +444,151 @@ async fn install_rejects_candidates_whose_probe_fails() {
             .any(|e| matches!(e, EnvEvent::Log(EnvLog::FoundPython { .. })))
     );
 }
+
+/// What uv prints decides what the person is told.
+#[tokio::test]
+async fn a_failed_download_names_its_reason() {
+    let cases = [
+        (
+            "error: Failed to fetch: `https://example.invalid/a.whl`\n  Caused by: client error (Connect)\n  Caused by: tcp connect error\n  Caused by: Connection refused (os error 111)",
+            InstallError::ConnectionLost,
+        ),
+        (
+            "error: Failed to fetch\n  Caused by: HTTP status client error (403 Forbidden) for url (https://example.invalid/a.whl)",
+            InstallError::DownloadRefused,
+        ),
+        (
+            "error: Failed to extract archive\n  Caused by: No space left on device (os error 28)",
+            InstallError::DiskFull,
+        ),
+    ];
+    for (said, expected) in cases {
+        let dir = venv();
+        let (spawn, _) = scripted_spawn(&dir, &format!("cat >&2 <<'END'\n{said}\nEND\nexit 2\n"));
+        let probe: env::Probe = Arc::new(|_, _| Some((0, "uv 0.5".to_string())));
+        let events = drain(env::install(&dir, &spawn, &probe, None)).await;
+        assert_eq!(
+            events.last(),
+            Some(&EnvEvent::Finished(Err(EnvFailure::InstallFailed(
+                expected
+            )))),
+            "{said}"
+        );
+    }
+}
+
+/// Whether `pid` is still running (a zombie is not).
+fn running(pid: &str) -> bool {
+    std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()))
+        .is_ok_and(|stat| !stat.rsplit(") ").next().is_some_and(|s| s.starts_with('Z')))
+}
+
+/// A uv that writes half an environment, starts a helper of its own and
+/// then hears nothing: it is reported silent, and Cancel ends all of it.
+#[tokio::test]
+async fn a_silent_install_is_reported_and_cancel_leaves_nothing() {
+    let dir = venv();
+    let root = dir
+        .parent()
+        .unwrap()
+        .join(format!("silent-{}", uuid::Uuid::new_v4()));
+    let pids = root.join("pids");
+    let venv = root.join("venv");
+    let (spawn, _) = scripted_spawn(
+        &root,
+        &format!(
+            "mkdir -p '{0}/bin'\nsleep 60 &\necho \"$$ $!\" > '{1}'\nwait\n",
+            venv.display(),
+            pids.display()
+        ),
+    );
+    let probe: env::Probe = Arc::new(|_, _| Some((0, "uv 0.5".to_string())));
+    let mut handle = env::install_quiet_after(
+        std::time::Duration::from_millis(400),
+        &venv,
+        &spawn,
+        &probe,
+        None,
+    );
+    let started = std::time::Instant::now();
+    loop {
+        match handle.events.try_recv().ok() {
+            Some(EnvEvent::Silent(true)) => break,
+            Some(EnvEvent::Finished(outcome)) => panic!("ended early: {outcome:?}"),
+            _ => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+        }
+        assert!(started.elapsed().as_secs() < 5, "never reported silent");
+    }
+    let pids = std::fs::read_to_string(&pids).unwrap();
+    assert!(pids.split_whitespace().all(running), "{pids}");
+
+    handle.cancel.notify_one();
+    let events = drain(handle).await;
+    assert_eq!(
+        events.last(),
+        Some(&EnvEvent::Finished(Err(EnvFailure::Canceled)))
+    );
+    assert!(!venv.exists(), "half an environment was left");
+    assert!(!venv.with_extension("installing").exists());
+    assert!(
+        !pids.split_whitespace().any(running),
+        "still running: {pids}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Closing the app mid-install leaves an interpreter without its packages:
+/// that is nothing installed, not something broken.
+#[tokio::test]
+async fn an_unfinished_install_checks_as_missing() {
+    let dir = venv();
+    let root = dir
+        .parent()
+        .unwrap()
+        .join(format!("cut-{}", uuid::Uuid::new_v4()));
+    let venv = root.join("venv");
+    let (spawn, _) = scripted_spawn(
+        &root,
+        &format!(
+            "mkdir -p '{0}/bin'\nprintf '#!/bin/sh\\n' > '{0}/bin/python'\nchmod +x '{0}/bin/python'\n[ \"$2\" = venv ] || exec sleep 60\n",
+            venv.display()
+        ),
+    );
+    let probe: env::Probe = Arc::new(|_, _| Some((0, "uv 0.5".to_string())));
+    let mut handle = env::install(&venv, &spawn, &probe, None);
+    loop {
+        if let Some(EnvEvent::Progress {
+            step: EnvStep::InstallingPackages,
+            ..
+        }) = handle.events.recv().await
+        {
+            break;
+        }
+    }
+    // the app looks again at its next start
+    let events = drain(env::check(&venv, &spawn)).await;
+    assert_eq!(
+        events.last(),
+        Some(&EnvEvent::Finished(Err(EnvFailure::Missing)))
+    );
+    handle.cancel.notify_one();
+    drain(handle).await;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_uv_that_may_not_download_python_is_said_so() {
+    let dir = venv();
+    let (spawn, _) = scripted_spawn(
+        &dir,
+        "echo \"error: No interpreter found for Python 3.12. A managed Python download is available, but Python downloads are set to 'never'\" >&2\nexit 2\n",
+    );
+    let probe: env::Probe = Arc::new(|_, _| Some((0, "uv 0.5".to_string())));
+    let events = drain(env::install(&dir, &spawn, &probe, None)).await;
+    assert_eq!(
+        events.last(),
+        Some(&EnvEvent::Finished(Err(EnvFailure::InstallFailed(
+            InstallError::PythonDownloadsOff
+        ))))
+    );
+}

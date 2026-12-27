@@ -30,7 +30,8 @@ use engine::agent::locator::{self, AgentKind};
 use engine::agent::session::{EngineEvent, TurnOutcome};
 use engine::project::store;
 use engine::python::env::{
-    EnvEvent, EnvHandle, EnvState, check, command_probe, reinstall, streaming_spawn, venv_dir,
+    EnvEvent, EnvFailure, EnvHandle, EnvState, Probe, Spawn, check, command_probe, reinstall,
+    start_over, streaming_spawn, venv_dir,
 };
 use engine::python::uv::OwnUv;
 use engine::slicer_apps::{self, SlicerApp};
@@ -1143,16 +1144,11 @@ impl CadStudio {
             // PythonSetupSheet.swift:78) — the production seams drive it
             sheets::PythonMessage::Install => {
                 if !matches!(self.python.state.state, EnvState::Installing) {
-                    self.python.state.begin_installing();
-                    self.sync_python_state();
-                    return python_events(reinstall(
-                        &venv_dir(),
-                        &streaming_spawn(),
-                        &command_probe(),
-                        OwnUv::pinned().as_ref(),
-                    ));
+                    return self.start_install(reinstall);
                 }
             }
+            sheets::PythonMessage::Cancel => self.stop_install(false),
+            sheets::PythonMessage::Retry => self.stop_install(true),
             sheets::PythonMessage::ToggleLog => self.python.shows_log = !self.python.shows_log,
             sheets::PythonMessage::Event(event) => {
                 // which driver spoke: only a check kick ever leaves
@@ -1160,6 +1156,14 @@ impl CadStudio {
                 let from_check = matches!(self.python.state.state, EnvState::Checking);
                 let terminal = matches!(event, EnvEvent::Finished(_));
                 self.python.state.apply(&event);
+                if terminal {
+                    self.python.cancel = None;
+                    if std::mem::take(&mut self.python.restart)
+                        && matches!(event, EnvEvent::Finished(Err(EnvFailure::Canceled)))
+                    {
+                        return self.start_install(reinstall);
+                    }
+                }
                 self.sync_python_state();
                 // upstream check()'s presentation (PythonEnvironment.swift:38,
                 // 45): a failed or missing CHECK terminal presents the
@@ -1179,6 +1183,30 @@ impl CadStudio {
         Task::none()
     }
 
+    /// `run` is [`reinstall`], or [`start_over`] for Settings' Reinstall.
+    fn start_install(
+        &mut self,
+        run: fn(&Path, &Spawn, &Probe, Option<&OwnUv>) -> EnvHandle,
+    ) -> Task<Action<Message>> {
+        self.python.state.begin_installing();
+        self.sync_python_state();
+        let handle = run(
+            &venv_dir(),
+            &streaming_spawn(),
+            &command_probe(),
+            OwnUv::pinned().as_ref(),
+        );
+        self.python.cancel = Some(handle.cancel.clone());
+        python_events(handle)
+    }
+
+    fn stop_install(&mut self, restart: bool) {
+        if let Some(cancel) = &self.python.cancel {
+            self.python.restart = restart;
+            cancel.notify_one();
+        }
+    }
+
     /// Push the python state into every open project's bridge (upstream's
     /// `PythonEnvironment.shared` singleton: one environment, every
     /// Project reads it; here each bridge holds a copy the app mirrors on
@@ -1187,7 +1215,7 @@ impl CadStudio {
         let state = self.python.state.state.clone();
         for window in self.windows.values_mut() {
             if let WindowKind::Project(project) = window {
-                project.bridge.set_python_state(state.clone());
+                project.set_python_state(state.clone());
             }
         }
     }
@@ -1485,7 +1513,11 @@ impl CadStudio {
             // one already runs)
             settings::Message::PythonReinstall => {
                 self.python.presented = true;
-                self.update_python_sheet(sheets::PythonMessage::Install)
+                if matches!(self.python.state.state, EnvState::Installing) {
+                    Task::none()
+                } else {
+                    self.start_install(start_over)
+                }
             }
             // the write above (or the window's own fold) is the whole effect
             settings::Message::Tab(_)
@@ -1743,9 +1775,7 @@ impl CadStudio {
         // the window inherits the app-level python state (a check that
         // finished before the window opened — upstream's shared singleton)
         if let Some(WindowKind::Project(project)) = self.windows.get_mut(&id) {
-            project
-                .bridge
-                .set_python_state(self.python.state.state.clone());
+            project.set_python_state(self.python.state.state.clone());
         }
         self.recents.add(&root);
 
@@ -2300,15 +2330,15 @@ fn python_events(handle: EnvHandle) -> Task<Action<Message>> {
     Task::stream(cosmic::iced::stream::channel(
         16,
         move |mut output: cosmic::iced::futures::channel::mpsc::Sender<Message>| async move {
-            let EnvHandle { mut events } = handle;
+            let EnvHandle { mut events, .. } = handle;
             while let Some(event) = events.recv().await {
                 // the terminal must land: a dropped Finished would leave
                 // the sheet stuck Installing, so it sends awaited
                 // (backpressure, the Sink trait) where the streaming body
                 // merely tries
-                let terminal = matches!(event, EnvEvent::Finished(_));
+                let must_land = matches!(event, EnvEvent::Finished(_) | EnvEvent::Silent(_));
                 let message = Message::PythonSheet(sheets::PythonMessage::Event(event));
-                if terminal {
+                if must_land {
                     let _ = output.send(message).await;
                 } else {
                     let _ = output.try_send(message);

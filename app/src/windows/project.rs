@@ -714,6 +714,17 @@ impl ProjectWindow {
 
     /// Upstream `activity`'s didSet (Project.swift:74-83): entering work
     /// stamps the timer, leaving clears it.
+    /// The app's environment state reaches this window: a build that waited
+    /// for it starts here, and the status line follows.
+    pub fn set_python_state(&mut self, state: engine::python::env::EnvState) {
+        let before = self.bridge.activity();
+        self.bridge.set_python_state(state);
+        let after = self.bridge.activity();
+        if after != before {
+            self.set_activity(after);
+        }
+    }
+
     fn set_activity(&mut self, activity: Activity) {
         if activity.is_working() && !self.activity.is_working() {
             self.work_started_at = Some(Instant::now());

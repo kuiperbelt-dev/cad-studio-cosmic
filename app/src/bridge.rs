@@ -107,6 +107,9 @@ struct Pipeline {
     /// in output/ are not what the script says.
     unbuilt: bool,
     sheet_requested: bool,
+    /// A build asked for while the setup was still being checked, with its
+    /// version prompt.
+    waiting_build: Option<Option<String>>,
     /// The app is going: whatever ends now was stopped.
     quitting: bool,
     /// The turn running in this process, from before its agent starts until
@@ -311,6 +314,7 @@ impl Pipeline {
             // (Project.swift:86, :266, :398)
             missing_outputs: Vec::new(),
             sheet_requested: false,
+            waiting_build: None,
             quitting: false,
             turn: None,
             settling: Arc::default(),
@@ -650,7 +654,7 @@ impl Bridge {
     pub fn enqueue(&self, prompt: String, attachments: Vec<String>) -> Result<(), BuildRefusal> {
         {
             let mut pipeline = self.pipeline();
-            if pipeline.busy() {
+            if pipeline.busy() && pipeline.waiting_build.is_none() {
                 // upstream sendDraft's busy branch: onto the queue
             } else if !pipeline.python_ready() {
                 pipeline.draft = Some(prompt);
@@ -740,6 +744,12 @@ impl Bridge {
             let mut pipeline = self.pipeline();
             if pipeline.busy() {
                 return Err(BuildRefusal::Busy);
+            }
+            // moments after the start the answer is still coming
+            if pipeline.python_state == EnvState::Checking {
+                pipeline.waiting_build = Some(version_prompt);
+                pipeline.activity = Activity::Working(fl!("checking-python"));
+                return Ok(());
             }
             if !pipeline.python_ready() {
                 pipeline.sheet_requested = true;
@@ -862,6 +872,10 @@ impl Bridge {
         self.cancels
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let _ = self.commands.send(Command::Cancel);
+        let mut pipeline = self.pipeline();
+        if pipeline.waiting_build.take().is_some() {
+            pipeline.activity = Activity::Idle;
+        }
     }
 
     /// The app is going: stop every agent and build, then settle what their
@@ -1014,9 +1028,18 @@ impl Bridge {
     /// the background (its imports take seconds, so the first build pays
     /// them only if it races the startup), and leaving Ready drops it — a
     /// reinstall swaps the interpreter underneath a live server.
-    pub fn set_python_state(&self, state: EnvState) {
+    pub fn set_python_state(&mut self, state: EnvState) {
         let mut pipeline = self.pipeline();
         pipeline.python_state = state;
+        let waiting = if pipeline.python_state == EnvState::Checking {
+            None
+        } else {
+            pipeline.waiting_build.take()
+        };
+        let refused = pipeline.activity == Activity::Failed(python_refusal_text());
+        if waiting.is_some() || (refused && pipeline.python_ready()) {
+            pipeline.activity = Activity::Idle;
+        }
         if pipeline.python_ready() {
             if pipeline.warm.is_none() && !pipeline.warm_starting && warm_builder_enabled() {
                 pipeline.warm_starting = true;
@@ -1034,6 +1057,11 @@ impl Bridge {
             }
         } else {
             pipeline.warm = None;
+        }
+        drop(pipeline);
+        // a refusal asks for the setup sheet itself
+        if let Some(version_prompt) = waiting {
+            let _ = self.start_build(version_prompt);
         }
     }
 
@@ -2214,6 +2242,43 @@ mod tests {
     /// The CAD contract resource is present: an empty template means agent
     /// turns run without the contract the engine substitutes into
     /// `--append-system-prompt`.
+    #[tokio::test]
+    async fn a_build_waits_for_the_setup_check() {
+        let _lang = crate::localize::pin_en();
+        let root = std::env::temp_dir().join(format!("cad-wait-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let (mut bridge, _messages) = Bridge::launch(Settings::default(), root.clone());
+        bridge.set_python_state(EnvState::Checking);
+        assert_eq!(bridge.start_build(None), Ok(()));
+        assert_eq!(bridge.activity(), Activity::Working(fl!("checking-python")));
+        assert!(!bridge.sheet_requested_for_test());
+        // the answer arrives and the build goes ahead: here it finds no script
+        bridge.set_python_state(EnvState::Ready {
+            build123d_version: "0.13.0".into(),
+        });
+        assert_eq!(
+            bridge.activity(),
+            Activity::Failed(fl!("nessun-model-py-da-compilare"))
+        );
+
+        // and when the answer is no, the refusal comes then
+        bridge.set_python_state(EnvState::Checking);
+        assert_eq!(bridge.start_build(None), Ok(()));
+        bridge.set_python_state(EnvState::Missing);
+        assert_eq!(
+            bridge.activity(),
+            Activity::Failed(fl!("python-setup-required"))
+        );
+        assert!(bridge.sheet_requested_for_test());
+
+        // which goes away once the setup is there
+        bridge.set_python_state(EnvState::Ready {
+            build123d_version: "0.13.0".into(),
+        });
+        assert_eq!(bridge.activity(), Activity::Idle);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn session_carries_system_template() {
         assert!(
