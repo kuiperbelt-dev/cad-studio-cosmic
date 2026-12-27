@@ -21,7 +21,7 @@ fn resource(rel: &str) -> PathBuf {
 
 fn desktop_file() -> String {
     std::fs::read_to_string(resource(
-        "resources/packaging/net.brownhouse.CadStudio.desktop",
+        "resources/packaging/dev.kuiperbelt.CadStudio.desktop",
     ))
     .expect("the desktop entry ships with the repo")
 }
@@ -84,7 +84,23 @@ fn desktop_entry_identity_keys_equal_the_icon_name_app_id() {
     // CadStudio::APP_ID"; the sheets' icon-by-name lookups resolve only
     // when the hicolor icon is installed under exactly this name.
     assert_eq!(entry["Icon"], APP_ICON);
-    assert_eq!(entry["StartupWMClass"], APP_ICON);
+    // the dock looks there first, so a pin made under the earlier ID stays
+    assert_eq!(entry["StartupWMClass"], app::carried::BEFORE);
+}
+
+#[test]
+fn the_entry_under_the_earlier_id_stays_hidden() {
+    let old = std::fs::read_to_string(resource(
+        "resources/packaging/before/net.brownhouse.CadStudio.desktop",
+    ))
+    .unwrap();
+    let entry = &keyfile(&old)["Desktop Entry"];
+    assert_eq!(entry["NoDisplay"], "true");
+    assert_eq!(entry["Exec"], "@BIN@");
+    assert_eq!(entry["Icon"], APP_ICON);
+    for absent in ["MimeType", "StartupWMClass", "OnlyShowIn"] {
+        assert!(!entry.contains_key(absent), "{absent}");
+    }
 }
 
 #[test]
@@ -158,14 +174,15 @@ fn attr(e: &BytesStart<'_>, key: &[u8]) -> Option<String> {
 #[test]
 fn metainfo_parses_and_carries_the_app_identity() {
     let xml = std::fs::read_to_string(resource(
-        "resources/packaging/net.brownhouse.CadStudio.metainfo.xml",
+        "resources/packaging/dev.kuiperbelt.CadStudio.metainfo.xml",
     ))
     .expect("the metainfo ships with the repo");
     let mut reader = Reader::from_str(&xml);
     reader.config_mut().trim_text(true);
     let mut meta = Metainfo::default();
     // Open elements, outermost first. Text under <developer> is keyed
-    // "developer/<name>" so it cannot shadow the component's own fields.
+    // "developer/<name>" so it cannot shadow the component's own fields, and
+    // the ids under <replaces> and <provides> likewise.
     let mut open: Vec<String> = Vec::new();
     loop {
         match reader.read_event() {
@@ -187,7 +204,9 @@ fn metainfo_parses_and_carries_the_app_identity() {
                     meta.urls.insert(kind, text.clone());
                 }
                 let key = match open.len().checked_sub(2).map(|i| open[i].as_str()) {
-                    Some("developer") => format!("developer/{element}"),
+                    Some(parent @ ("developer" | "replaces" | "provides")) => {
+                        format!("{parent}/{element}")
+                    }
                     _ => element,
                 };
                 meta.texts.insert(key, text);
@@ -200,14 +219,22 @@ fn metainfo_parses_and_carries_the_app_identity() {
     assert_eq!(meta.component_type.as_deref(), Some("desktop-application"));
     assert_eq!(
         meta.urls.get("homepage").map(String::as_str),
-        Some("https://prestonbrown.github.io/cad-studio-cosmic/"),
+        Some("https://kuiperbelt-dev.github.io/cad-studio-cosmic/"),
         "the homepage is the project's GitHub Pages site"
     );
     assert_eq!(
         meta.urls.get("vcs-browser").map(String::as_str),
-        Some("https://github.com/prestonbrown/cad-studio-cosmic"),
+        Some("https://github.com/kuiperbelt-dev/cad-studio-cosmic"),
     );
     assert_eq!(meta.texts.get("id").map(String::as_str), Some(APP_ICON));
+    // software centers offer the update to who has the earlier ID
+    for key in ["replaces/id", "provides/id"] {
+        assert_eq!(
+            meta.texts.get(key).map(String::as_str),
+            Some(app::carried::BEFORE),
+            "{key}"
+        );
+    }
     assert_eq!(
         meta.texts.get("name").map(String::as_str),
         Some("CAD Studio")

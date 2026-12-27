@@ -31,7 +31,7 @@ footer{margin-top:3rem;color:var(--muted);font-size:.95rem}
 <h1>CAD Studio for COSMIC</h1>
 <p class="lead">Describe a part, get a printable model.</p>
 <p>CAD Studio is a Rust port of <a href="https://github.com/filippofinke/cad-studio">cad-studio</a> for the <a href="https://system76.com/cosmic">COSMIC desktop</a>. You chat with a coding agent installed on your computer: Claude Code, Codex, or another that speaks the Agent Client Protocol. The agent writes a parametric <a href="https://build123d.readthedocs.io">build123d</a> <code>model.py</code>. The app runs it, shows the result in 3D, shows the technical drawings, and hands the print plate to your slicer.</p>
-<p><a href="https://github.com/prestonbrown/cad-studio-cosmic">Source code on GitHub</a></p>
+<p><a href="https://github.com/kuiperbelt-dev/cad-studio-cosmic">Source code on GitHub</a></p>
 
 <img src="images/project.png" alt="The project window: chat, 3D model and drawing" width="1320" height="840" loading="lazy">
 
@@ -61,13 +61,13 @@ footer{margin-top:3rem;color:var(--muted);font-size:.95rem}
 </ul>
 
 <h2>Install</h2>
-<p>Pick one. Release packages are on the <a href="https://github.com/prestonbrown/cad-studio-cosmic/releases">Releases page</a>.</p>
+<p>Pick one. Release packages are on the <a href="https://github.com/kuiperbelt-dev/cad-studio-cosmic/releases">Releases page</a>.</p>
 <ul>
 <li><strong>Debian, Ubuntu, Pop!_OS, Linux Mint.</strong> Download the <code>.deb</code> and run <code>sudo apt install ./cad-studio-cosmic_&lt;version&gt;_amd64.deb</code>. One package, built on Ubuntu 24.04, covers all of them.</li>
 <li><strong>Any other distribution.</strong> Download <code>CAD_Studio-&lt;version&gt;-x86_64.AppImage</code>, <code>chmod +x</code> it and run it. It needs the system's Vulkan and Wayland/X11 libraries.</li>
 <li><strong>From source.</strong></li>
 </ul>
-<pre><code>git clone https://github.com/prestonbrown/cad-studio-cosmic
+<pre><code>git clone https://github.com/kuiperbelt-dev/cad-studio-cosmic
 cd cad-studio-cosmic
 just install      # build release, install into ~/.local
 just uninstall    # remove exactly what install laid down</code></pre>
@@ -89,7 +89,7 @@ just uninstall    # remove exactly what install laid down</code></pre>
 </div>
 
 <footer>
-<p><a href="https://github.com/prestonbrown/cad-studio-cosmic">Source</a> · <a href="https://github.com/prestonbrown/cad-studio-cosmic/blob/main/README.md">README</a> · <a href="https://github.com/prestonbrown/cad-studio-cosmic/blob/main/docs/MANUAL.md">Manual</a> · <a href="https://github.com/prestonbrown/cad-studio-cosmic/blob/main/LICENSE">License</a> · <a href="https://github.com/filippofinke/cad-studio">Original cad-studio</a></p>
+<p><a href="https://github.com/kuiperbelt-dev/cad-studio-cosmic">Source</a> · <a href="https://github.com/kuiperbelt-dev/cad-studio-cosmic/blob/main/README.md">README</a> · <a href="https://github.com/kuiperbelt-dev/cad-studio-cosmic/blob/main/docs/MANUAL.md">Manual</a> · <a href="https://github.com/kuiperbelt-dev/cad-studio-cosmic/blob/main/LICENSE">License</a> · <a href="https://github.com/filippofinke/cad-studio">Original cad-studio</a></p>
 </footer>
 </main>
 </body>

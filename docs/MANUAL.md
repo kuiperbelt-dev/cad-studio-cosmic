@@ -418,13 +418,16 @@ folder. It is not a sandbox.
 - Install the agent on the host, and `uv` or Python if you want yours used. A Flatpak copy of them is not
   found.
 - Keep projects inside your home folder.
-- Settings and the Python environment are under `~/.var/app/net.brownhouse.CadStudio/`, separate from a `.deb`
+- Settings and the Python environment are under `~/.var/app/dev.kuiperbelt.CadStudio/`, separate from a `.deb`
   or source install.
+- Coming from the Flatpak of version 1.4.1 or earlier, the settings and recent projects come along. The
+  Python environment is set up again. The old one stays in `~/.var/app/net.brownhouse.CadStudio/` until you
+  remove it.
 
 If the permission has been removed, grant it again:
 
 ```sh
-flatpak override --user --talk-name=org.freedesktop.Flatpak net.brownhouse.CadStudio
+flatpak override --user --talk-name=org.freedesktop.Flatpak dev.kuiperbelt.CadStudio
 ```
 
 ## Keyboard reference
@@ -540,4 +543,4 @@ The agent did not finish writing the outputs. Ask it in the chat to produce them
 ### Reporting a problem
 
 Each agent turn is logged in the project's `.cadstudio/logs/`. A log contains your conversation, so read it
-before you attach it to an [issue](https://github.com/prestonbrown/cad-studio-cosmic/issues).
+before you attach it to an [issue](https://github.com/kuiperbelt-dev/cad-studio-cosmic/issues).

@@ -19,7 +19,7 @@ use crate::{fl, typography};
 pub const UPSTREAM_BASE: &str = "1.2.0";
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const REPOSITORY: &str = "https://github.com/prestonbrown/cad-studio-cosmic";
+const REPOSITORY: &str = "https://github.com/kuiperbelt-dev/cad-studio-cosmic";
 
 pub const SIZE: (f32, f32) = (360.0, 860.0);
 pub const SHORTCUTS_SIZE: (f32, f32) = (480.0, 640.0);

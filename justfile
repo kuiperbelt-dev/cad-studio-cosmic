@@ -17,7 +17,9 @@ headless:
 
 # ─── user-local install (freedesktop packaging) ────────────────────────────
 
-app-id := "net.brownhouse.CadStudio"
+app-id := "dev.kuiperbelt.CadStudio"
+# the ID up to version 1.4.1
+old-id := "net.brownhouse.CadStudio"
 
 # Install user-local: the cad-studio binary to ~/.local/bin, the desktop
 # entry to ~/.local/share/applications, metainfo to ~/.local/share/metainfo,
@@ -41,6 +43,10 @@ install profile="release":
         && EXEC=$HOME/.local/bin/cad-studio scripts/package/stage.sh "$stage" \
         && cp -R "$stage"/usr/share/. $HOME/.local/share/ \
         && rm -rf "$stage"
+    rm -f $HOME/.local/share/metainfo/{{old-id}}.metainfo.xml \
+        $HOME/.local/share/icons/hicolor/128x128/apps/{{old-id}}.png \
+        $HOME/.local/share/icons/hicolor/256x256/apps/{{old-id}}.png \
+        $HOME/.local/share/icons/hicolor/512x512/apps/{{old-id}}.png
 
 # Remove exactly what `install` laid down. The shared ~/.local/share
 # directories (applications, metainfo, the hicolor tree) stay — other
@@ -48,6 +54,11 @@ install profile="release":
 # Uninstalls the user-local packaging (files only, shared dirs stay).
 uninstall:
     rm -f $HOME/.local/bin/cad-studio \
+        $HOME/.local/share/applications/{{old-id}}.desktop \
+        $HOME/.local/share/metainfo/{{old-id}}.metainfo.xml \
+        $HOME/.local/share/icons/hicolor/128x128/apps/{{old-id}}.png \
+        $HOME/.local/share/icons/hicolor/256x256/apps/{{old-id}}.png \
+        $HOME/.local/share/icons/hicolor/512x512/apps/{{old-id}}.png \
         $HOME/.local/share/applications/{{app-id}}.desktop \
         $HOME/.local/share/metainfo/{{app-id}}.metainfo.xml \
         $HOME/.local/share/licenses/cad-studio-cosmic/LICENSE \

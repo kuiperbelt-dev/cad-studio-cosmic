@@ -180,7 +180,7 @@ impl app::Application for Demo {
     type Flags = ();
     type Message = Message;
 
-    const APP_ID: &'static str = "net.brownhouse.CadStudioDynMenuRepro";
+    const APP_ID: &'static str = "dev.kuiperbelt.CadStudioDynMenuRepro";
 
     fn core(&self) -> &Core {
         &self.core

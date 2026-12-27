@@ -76,7 +76,7 @@ fn about_credits_original_author_and_port_author_and_names_the_upstream_base() {
             "{lang}: {base:?}"
         );
     }
-    let metainfo = read("resources/packaging/net.brownhouse.CadStudio.metainfo.xml");
+    let metainfo = read("resources/packaging/dev.kuiperbelt.CadStudio.metainfo.xml");
     assert!(
         metainfo.contains(&format!("Based on cad-studio {UPSTREAM_BASE}")),
         "the metainfo description states the upstream base"

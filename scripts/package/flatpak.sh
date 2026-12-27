@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the Flatpak into dist/CAD_Studio-<version>-x86_64.flatpak (one file)
-# from flatpak/net.brownhouse.CadStudio.yml, offline against
+# from flatpak/dev.kuiperbelt.CadStudio.yml, offline against
 # flatpak/cargo-sources.json. The build tree stays in flatpak/build-dir for
 # package-check.sh. The runtime, SDK, rust-stable extension and base app named
 # in the manifest must already be installed in the user installation
@@ -11,7 +11,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 log() { echo "$(date +%H:%M:%S.%3N) $*"; }
-app_id=net.brownhouse.CadStudio
+app_id=dev.kuiperbelt.CadStudio
 manifest=flatpak/$app_id.yml
 version=$(sed -n '/^\[workspace.package\]/,/^$/s/^version = "\(.*\)"/\1/p' Cargo.toml)
 [ -n "$version" ] || { echo "no workspace version in Cargo.toml" >&2; exit 1; }

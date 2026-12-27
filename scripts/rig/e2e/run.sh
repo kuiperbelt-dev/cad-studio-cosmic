@@ -169,10 +169,10 @@ for theme in $themes; do
 
   cfg=$(mktemp -d /tmp/e2ecfg.XXXX)
   cp -a ~/.config/. "$cfg/"
-  mkdir -p "$cfg/cosmic/com.system76.CosmicTheme.Mode/v1" "$cfg/cosmic/net.brownhouse.CadStudio/v1"
+  mkdir -p "$cfg/cosmic/com.system76.CosmicTheme.Mode/v1" "$cfg/cosmic/dev.kuiperbelt.CadStudio/v1"
   [ "$theme" = dark ] && echo true > "$cfg/cosmic/com.system76.CosmicTheme.Mode/v1/is_dark" \
                       || echo false > "$cfg/cosmic/com.system76.CosmicTheme.Mode/v1/is_dark"
-  echo '[]' > "$cfg/cosmic/net.brownhouse.CadStudio/v1/recents"
+  echo '[]' > "$cfg/cosmic/dev.kuiperbelt.CadStudio/v1/recents"
   if [ -n "${E2E_AGENT_PATH:-}" ]; then
     python3 - "$cfg/cad-studio/settings.json" "$E2E_AGENT_PATH" <<'PY'
 import json, os, sys

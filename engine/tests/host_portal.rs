@@ -320,7 +320,7 @@ async fn a_sandbox_without_the_portal_permission_says_how_to_grant_it() {
     let text = error.to_string();
     assert!(
         text.contains(
-            "flatpak override --user --talk-name=org.freedesktop.Flatpak net.brownhouse.CadStudio"
+            "flatpak override --user --talk-name=org.freedesktop.Flatpak dev.kuiperbelt.CadStudio"
         ),
         "{text}"
     );

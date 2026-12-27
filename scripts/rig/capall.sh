@@ -45,10 +45,10 @@ while read -r shot geom mode wait drive opts; do
     [ "$mode" = dark ] && echo true > "$cfg/cosmic/com.system76.CosmicTheme.Mode/v1/is_dark" \
                        || echo false > "$cfg/cosmic/com.system76.CosmicTheme.Mode/v1/is_dark"
     case "$opts" in
-      *,norecents,*) echo '[]' > "$cfg/cosmic/net.brownhouse.CadStudio/v1/recents" ;;
-      *) [ -n "${RECENTS:-}" ] && cp "$RECENTS" "$cfg/cosmic/net.brownhouse.CadStudio/v1/recents" ;;
+      *,norecents,*) echo '[]' > "$cfg/cosmic/dev.kuiperbelt.CadStudio/v1/recents" ;;
+      *) [ -n "${RECENTS:-}" ] && cp "$RECENTS" "$cfg/cosmic/dev.kuiperbelt.CadStudio/v1/recents" ;;
     esac
-    case "$opts" in *,fresh,*) rm -f "$cfg/cosmic/net.brownhouse.CadStudio/v1/first-run-complete" ;; esac
+    case "$opts" in *,fresh,*) rm -f "$cfg/cosmic/dev.kuiperbelt.CadStudio/v1/first-run-complete" ;; esac
     envs=()
     IFS=, read -ra fields <<<"$opts"
     for f in "${fields[@]}"; do

@@ -2,6 +2,7 @@
 
 ## 1.4.2 (not released yet)
 
+- CAD Studio has a new icon and the ID dev.kuiperbelt.CadStudio. Settings, recent projects, window state and a pin in the dock stay.
 - The first setup has a Cancel button. When a download sends nothing for 30 seconds it says so and offers Try Again.
 - Trying the setup again keeps what was already downloaded.
 - The setup gives the right size: about 340 MB to download and 1.1 GB on disk.

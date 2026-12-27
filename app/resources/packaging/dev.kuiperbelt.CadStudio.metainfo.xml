@@ -3,7 +3,8 @@
      the workspace version by `just install`; bump the release date
      together with the version. -->
 <component type="desktop-application">
-  <id>net.brownhouse.CadStudio</id>
+  <id>dev.kuiperbelt.CadStudio</id>
+  <replaces><id>net.brownhouse.CadStudio</id></replaces>
   <name>CAD Studio</name>
   <summary>CAD Studio for COSMIC: describe a part, get a printable model</summary>
   <metadata_license>MIT</metadata_license>
@@ -25,34 +26,35 @@
   <screenshots>
     <screenshot type="default">
       <caption>A holder for a breadboard and an ESP32 board, with the chat, sliders and drawing</caption>
-      <image>https://raw.githubusercontent.com/prestonbrown/cad-studio-cosmic/main/docs/images/project.png</image>
+      <image>https://raw.githubusercontent.com/kuiperbelt-dev/cad-studio-cosmic/main/docs/images/project.png</image>
     </screenshot>
     <screenshot>
       <caption>The parts laid out on the print plate</caption>
-      <image>https://raw.githubusercontent.com/prestonbrown/cad-studio-cosmic/main/docs/images/plate.png</image>
+      <image>https://raw.githubusercontent.com/kuiperbelt-dev/cad-studio-cosmic/main/docs/images/plate.png</image>
     </screenshot>
     <screenshot>
       <caption>The model cut open with the section tool</caption>
-      <image>https://raw.githubusercontent.com/prestonbrown/cad-studio-cosmic/main/docs/images/section.png</image>
+      <image>https://raw.githubusercontent.com/kuiperbelt-dev/cad-studio-cosmic/main/docs/images/section.png</image>
     </screenshot>
     <screenshot>
       <caption>An agent asking permission, with a queued message</caption>
-      <image>https://raw.githubusercontent.com/prestonbrown/cad-studio-cosmic/main/docs/images/permission.png</image>
+      <image>https://raw.githubusercontent.com/kuiperbelt-dev/cad-studio-cosmic/main/docs/images/permission.png</image>
     </screenshot>
     <screenshot>
       <caption>The welcome window with recent projects</caption>
-      <image>https://raw.githubusercontent.com/prestonbrown/cad-studio-cosmic/main/docs/images/welcome.png</image>
+      <image>https://raw.githubusercontent.com/kuiperbelt-dev/cad-studio-cosmic/main/docs/images/welcome.png</image>
     </screenshot>
   </screenshots>
-  <url type="homepage">https://prestonbrown.github.io/cad-studio-cosmic/</url>
-  <url type="vcs-browser">https://github.com/prestonbrown/cad-studio-cosmic</url>
-  <url type="bugtracker">https://github.com/prestonbrown/cad-studio-cosmic/issues</url>
-  <url type="help">https://github.com/prestonbrown/cad-studio-cosmic/blob/main/docs/MANUAL.md</url>
+  <url type="homepage">https://kuiperbelt-dev.github.io/cad-studio-cosmic/</url>
+  <url type="vcs-browser">https://github.com/kuiperbelt-dev/cad-studio-cosmic</url>
+  <url type="bugtracker">https://github.com/kuiperbelt-dev/cad-studio-cosmic/issues</url>
+  <url type="help">https://github.com/kuiperbelt-dev/cad-studio-cosmic/blob/main/docs/MANUAL.md</url>
   <provides>
+    <id>net.brownhouse.CadStudio</id>
     <binary>cad-studio</binary>
   </provides>
   <content_rating type="oars-1.1"/>
-  <launchable type="desktop-id">net.brownhouse.CadStudio.desktop</launchable>
+  <launchable type="desktop-id">dev.kuiperbelt.CadStudio.desktop</launchable>
   <releases>
     <release version="@CARGO_PKG_VERSION@" date="2026-12-24">
       <description>

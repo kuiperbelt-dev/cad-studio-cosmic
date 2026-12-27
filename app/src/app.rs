@@ -246,7 +246,7 @@ impl Application for CadStudio {
     type Flags = Flags;
     type Message = Message;
 
-    const APP_ID: &'static str = "net.brownhouse.CadStudio";
+    const APP_ID: &'static str = "dev.kuiperbelt.CadStudio";
 
     fn core(&self) -> &Core {
         &self.core

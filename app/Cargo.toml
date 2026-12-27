@@ -89,11 +89,12 @@ shows the model, its parameters and its technical drawing."""
 changelog = "../dist/stage/changelog"
 assets = [
     ["target/release/cad-studio", "usr/bin/cad-studio", "755"],
+    ["../dist/stage/usr/share/applications/dev.kuiperbelt.CadStudio.desktop", "usr/share/applications/", "644"],
     ["../dist/stage/usr/share/applications/net.brownhouse.CadStudio.desktop", "usr/share/applications/", "644"],
     ["../THIRD-PARTY-LICENSES.md", "usr/share/doc/cad-studio-cosmic/", "644"],
     ["../dist/stage/usr/share/man/man1/cad-studio.1.gz", "usr/share/man/man1/", "644"],
-    ["../dist/stage/usr/share/metainfo/net.brownhouse.CadStudio.metainfo.xml", "usr/share/metainfo/", "644"],
-    ["../dist/stage/usr/share/icons/hicolor/128x128/apps/net.brownhouse.CadStudio.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
-    ["../dist/stage/usr/share/icons/hicolor/256x256/apps/net.brownhouse.CadStudio.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
-    ["../dist/stage/usr/share/icons/hicolor/512x512/apps/net.brownhouse.CadStudio.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    ["../dist/stage/usr/share/metainfo/dev.kuiperbelt.CadStudio.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["../dist/stage/usr/share/icons/hicolor/128x128/apps/dev.kuiperbelt.CadStudio.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+    ["../dist/stage/usr/share/icons/hicolor/256x256/apps/dev.kuiperbelt.CadStudio.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["../dist/stage/usr/share/icons/hicolor/512x512/apps/dev.kuiperbelt.CadStudio.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
 ]
