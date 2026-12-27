@@ -151,7 +151,7 @@ fn sheet_strings_match_the_en_catalog() {
         app::localize::lookup(
             "cad-studio-usa-un-ambiente-python-dedicato-con-build123d-matplotlib-e-numpy-per-generare-modelli-e-tavole-tecniche-l-installazione-scarica-circa-200-mb"
         ),
-        "CAD Studio uses a dedicated Python environment with build123d, matplotlib and numpy to generate models and technical drawings. The installation downloads about 200 MB."
+        "CAD Studio uses a dedicated Python environment with build123d, matplotlib and numpy to generate models and technical drawings. The installation downloads about 340 MB and takes about 1.1 GB of disk space."
     );
     assert_eq!(app::localize::lookup("mostra-dettagli"), "Show Details");
     assert_eq!(app::localize::lookup("fine"), "Done");
@@ -218,4 +218,21 @@ fn a_canceled_install_offers_install_again_with_an_empty_bar() {
     assert_eq!((sheet.state.clone(), sheet.progress), (EnvState::Missing, 0.0));
     sheet.begin_installing();
     assert!(!sheet.silent);
+}
+
+/// Measured from an empty computer: 336 MB downloaded, 1.1 GB on disk.
+#[test]
+fn the_setup_says_what_is_really_downloaded_and_used() {
+    for (language, down, disk) in [
+        ("de", "340 MB", "1,1 GB"),
+        ("fr", "340 Mo", "1,1 Go"),
+        ("it", "340 MB", "1,1 GB"),
+        ("en", "340 MB", "1.1 GB"),
+    ] {
+        app::localize::select(language);
+        let text = app::fl!(
+            "cad-studio-usa-un-ambiente-python-dedicato-con-build123d-matplotlib-e-numpy-per-generare-modelli-e-tavole-tecniche-l-installazione-scarica-circa-200-mb"
+        );
+        assert!(text.contains(down) && text.contains(disk), "{text}");
+    }
 }

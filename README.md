@@ -25,7 +25,7 @@ It is a Rust port of [cad-studio](https://github.com/filippofinke/cad-studio) by
   what you type and attach goes to that service. See [The agent](docs/MANUAL.md#the-agent).
 - With Claude Code, the agent runs commands on your computer as you, without asking first. You can
   [restrict this](docs/MANUAL.md#what-the-agent-can-do-on-your-computer).
-- On first start the app installs its own Python environment: about 200 MB to download, about 750 MB on disk.
+- On first start the app installs its own Python environment: about 340 MB to download, about 1.1 GB on disk.
   It uses [`uv`](https://docs.astral.sh/uv/) or Python 3.10 to 3.13 if you have one. Otherwise it downloads
   `uv` and Python for itself.
 

@@ -41,7 +41,7 @@ A setup sheet asks how you print:
 Click **Continue**. You can change all three later in Settings.
 
 CAD Studio then looks for its Python environment. If there is none, it offers to install one with build123d,
-matplotlib and numpy. The installation downloads about 200 MB from PyPI and takes about 750 MB on disk, in
+matplotlib and numpy. The installation downloads about 340 MB and takes about 1.1 GB on disk, in
 `~/.local/share/cad-studio/venv`. CAD Studio needs a build123d older than 0.14 and installs one.
 
 - With [`uv`](https://docs.astral.sh/uv/) installed, the environment uses Python 3.12, which `uv` downloads if
