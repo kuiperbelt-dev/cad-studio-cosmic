@@ -440,6 +440,8 @@ impl Application for CadStudio {
             Message::ModifiersChanged(id, modifiers) => self.update_modifiers(id, modifiers),
             Message::CloseWindow(id) => self.ask_or_close(id),
             Message::CloseConfirmed => match self.close_asked.take() {
+                // an install ends with the app, and is offered again
+                Some(id) if !self.is_working(id) => self.close_window(id),
                 // stop first: the window goes once the stop has put the
                 // script back
                 Some(id) => {
@@ -575,10 +577,10 @@ impl Application for CadStudio {
             }
             Message::Noop => Task::none(),
         };
-        if self.quit_asked.is_some() && self.working() == 0 {
+        if self.quit_asked.is_some() && self.working() == 0 && !self.installing() {
             self.quit_asked = None;
         }
-        if self.close_asked.is_some_and(|id| !self.is_working(id)) {
+        if self.close_asked.is_some_and(|id| !self.holds_close(id)) {
             self.close_asked = None;
         }
         let stopped: Vec<_> = self
@@ -663,6 +665,15 @@ impl Application for CadStudio {
             Some(WindowKind::Settings(state)) => {
                 let body = settings::view(state, &self.python.state.state)
                     .map(move |m| Message::Settings(id, m));
+                let question = (self.close_asked == Some(id) || self.quit_asked == Some(id))
+                    .then(|| match self.close_asked {
+                        Some(_) => self.close_question(),
+                        None => sheets::view_close_install(
+                            Message::QuitDismissed,
+                            Message::QuitConfirmed,
+                        ),
+                    });
+                let body = sheets::present(body, question, Message::Noop);
                 // the window title names the selected tab, as upstream's
                 // Settings scene does
                 self.decorate(id, focused, body, &state.tab.title())
@@ -1039,7 +1050,7 @@ impl CadStudio {
             AppCommand::About => self.toggle_about(),
             AppCommand::CloseWindow => self.ask_or_close(id),
             AppCommand::Quit => {
-                if self.working() > 0 {
+                if self.working() > 0 || self.installing() {
                     self.ask_to_quit(id)
                 } else {
                     self.quit()
@@ -1964,16 +1975,28 @@ impl CadStudio {
         let asks = |kind: &WindowKind| match kind {
             WindowKind::Project(_) => true,
             WindowKind::Welcome => self.setup.is_none(),
+            WindowKind::Settings(_) => self.working() == 0,
             _ => false,
         };
         if self.windows.get(&id).is_some_and(asks) {
             self.quit_asked = Some(id);
             return release_focus();
         }
-        self.quit_asked = self.windows.iter().find_map(|(id, kind)| {
-            matches!(kind, WindowKind::Project(project) if project.activity.is_working())
-                .then_some(*id)
-        });
+        self.quit_asked = self
+            .windows
+            .iter()
+            .find_map(|(id, kind)| {
+                matches!(kind, WindowKind::Project(project) if project.activity.is_working())
+                    .then_some(*id)
+            })
+            // an install alone is asked about wherever there is a place
+            .or_else(|| {
+                (self.working() == 0).then(|| {
+                    self.windows
+                        .iter()
+                        .find_map(|(id, kind)| asks(kind).then_some(*id))
+                })?
+            });
         match self.quit_asked {
             Some(asking) => Task::batch([self.bring_forward(asking, None), release_focus()]),
             None => Task::none(),
@@ -2003,9 +2026,30 @@ impl CadStudio {
         matches!(self.windows.get(&id), Some(WindowKind::Project(p)) if p.activity.is_working())
     }
 
-    /// Close `id`, asking first when that would stop its work.
+    fn installing(&self) -> bool {
+        matches!(self.python.state.state, EnvState::Installing)
+    }
+
+    /// Whether closing `id` would stop something: its project's work, or an
+    /// install when it is the last window.
+    fn holds_close(&self, id: window::Id) -> bool {
+        self.is_working(id) || (self.installing() && self.windows.len() == 1)
+    }
+
+    /// The question in window `id` before it closes.
+    fn close_question(&self) -> Element<'_, Message> {
+        let id = self.close_asked.expect("asked");
+        let view = if self.is_working(id) {
+            sheets::view_close
+        } else {
+            sheets::view_close_install
+        };
+        view(Message::CloseDismissed, Message::CloseConfirmed)
+    }
+
+    /// Close `id`, asking first when that would stop something.
     fn ask_or_close(&mut self, id: window::Id) -> Task<Action<Message>> {
-        if !self.is_working(id) {
+        if !self.holds_close(id) {
             return self.close_window(id);
         }
         self.close_asked = Some(id);
@@ -2064,10 +2108,7 @@ impl CadStudio {
         body: Element<'a, Message>,
     ) -> Element<'a, Message> {
         let card = if self.close_asked == Some(id) {
-            Some(sheets::view_close(
-                Message::CloseDismissed,
-                Message::CloseConfirmed,
-            ))
+            Some(self.close_question())
         } else if let Some((_, root)) =
             self.adopt_asked.as_ref().filter(|(asking, _)| *asking == id)
         {
@@ -2079,6 +2120,11 @@ impl CadStudio {
                 name,
                 Message::AdoptDismissed,
                 Message::AdoptConfirmed,
+            ))
+        } else if self.quit_asked == Some(id) && self.working() == 0 {
+            Some(sheets::view_close_install(
+                Message::QuitDismissed,
+                Message::QuitConfirmed,
             ))
         } else if self.quit_asked == Some(id) {
             Some(sheets::view_quit(
@@ -3569,6 +3615,39 @@ mod shell_behavior {
             .update(Message::OpenFolderChosen(Ok(vec![f.dir.join("A")])));
         assert!(f.app.adopt_asked.is_none());
         assert!(f.app.project_window().is_some());
+    }
+
+    #[tokio::test]
+    async fn closing_the_last_window_during_an_install_asks_first() {
+        let mut f = fixture();
+        f.app.python.state.state = EnvState::Installing;
+
+        let _ = f.app.update(Message::CloseWindow(f.welcome));
+        assert_eq!(f.app.close_asked, Some(f.welcome));
+        // Return is "keep installing"
+        key(&mut f.app, f.welcome, Named::Enter);
+        assert_eq!(f.app.close_asked, None);
+        assert_eq!(f.app.windows.len(), 1);
+
+        let _ = f.app.app_command(f.welcome, AppCommand::Quit);
+        assert_eq!(f.app.quit_asked, Some(f.welcome));
+        key(&mut f.app, f.welcome, Named::Escape);
+        assert_eq!(f.app.quit_asked, None);
+
+        // an install that ends takes the question with it
+        let _ = f.app.update(Message::CloseWindow(f.welcome));
+        f.app.python.state.state = EnvState::Missing;
+        let _ = f.app.update(Message::Noop);
+        assert_eq!(f.app.close_asked, None);
+    }
+
+    #[tokio::test]
+    async fn a_window_beside_others_closes_during_an_install() {
+        let mut f = fixture();
+        f.app.python.state.state = EnvState::Installing;
+        let project = open_real_project(&mut f, "A");
+        let _ = f.app.update(Message::CloseWindow(project));
+        assert_eq!(f.app.close_asked, None);
     }
 
     #[tokio::test]

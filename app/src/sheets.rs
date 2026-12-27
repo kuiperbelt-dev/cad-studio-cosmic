@@ -277,6 +277,21 @@ pub fn view_adopt<'a, M: Clone + 'static>(name: String, cancel: M, create: M) ->
     ui::surface::sheet_card(stack, 380.0)
 }
 
+/// The question before closing the app while the setup installs.
+pub fn view_close_install<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'a, M> {
+    let actions = Row::new()
+        .spacing(ui::button::ACTION_GAP)
+        .push(Space::new().width(Length::Fill))
+        .push(ui::button::push(fl!("close-stop"), Some(stop)))
+        .push(push_as(PushRole::Default, fl!("close-keep-install"), Some(keep)));
+    let stack = Column::new()
+        .spacing(14)
+        .push(headline(fl!("close-install-title")))
+        .push(callout(fl!("close-text")))
+        .push(actions);
+    ui::surface::sheet_card(stack, 380.0)
+}
+
 // ─── first-run setup sheet ─────────────────────────────────────────────────
 
 /// SetupSheet messages.

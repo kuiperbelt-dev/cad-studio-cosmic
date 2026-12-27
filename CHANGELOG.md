@@ -27,6 +27,7 @@
 - Opening a folder that is not a CAD Studio project asks before it makes one there.
 - Settings and setup use plainer words, with one short line under a setting. The Python page is now part of Advanced.
 - During the setup the progress bar keeps moving, and a download of known size shows its megabytes.
+- Closing the last window or quitting during the setup asks first.
 
 ## 1.4.1 (2026-12-24)
 

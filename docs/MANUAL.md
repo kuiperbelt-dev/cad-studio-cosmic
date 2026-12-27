@@ -122,7 +122,7 @@ the agent works in it.
 
 Each project has its own window. To open another, start CAD Studio again and choose it in the welcome window.
 Closing a window or pressing Ctrl+Q asks first while a project is working. Closing one window leaves the others
-working.
+working. Closing the last window during the setup asks too.
 
 To create a project, click **Create New Project…**, type a name, click **Next** and choose where the folder
 goes. The name cannot start with a period or contain `/` or `:`.
