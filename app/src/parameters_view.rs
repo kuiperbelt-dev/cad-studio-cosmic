@@ -97,6 +97,9 @@ pub enum Message {
     Leave(String),
     /// Escape in the field: the draft is dropped.
     Revert(String),
+    /// On the line over an old part; both are the shell's.
+    FixBuild,
+    GoBack,
     /// The collapse button; the payload is the new collapsed state. The
     /// SHELL persists it, then forwards.
     Collapse(bool),
@@ -121,6 +124,8 @@ pub struct OverlayContext<'a> {
     pub busy: bool,
     pub versions: &'a [ProjectVersion],
     pub compare: Option<i64>,
+    /// The part shown is from before model.py's last change.
+    pub not_built: bool,
 }
 
 // ─── view ──────────────────────────────────────────────────────────────────
@@ -578,6 +583,7 @@ mod tests {
         }];
         let previous = BTreeMap::new();
         let ctx = OverlayContext {
+            not_built: false,
             previous: &previous,
             busy: false,
             versions: &versions,

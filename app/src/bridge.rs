@@ -99,6 +99,9 @@ struct Pipeline {
     parameters: Vec<ModelParameter>,
     build_error: Option<String>,
     missing_outputs: Vec<String>,
+    /// model.py differs from the current version's: the part and the files
+    /// in output/ are not what the script says.
+    unbuilt: bool,
     sheet_requested: bool,
     draft: Option<String>,
     /// The warm builder (a fork-per-build python server with build123d
@@ -114,6 +117,31 @@ struct Pipeline {
     comparison_parameters: BTreeMap<String, f64>,
 }
 
+/// The version the project is at, when the history holds it.
+fn current_version(root: &Path, versions: &[ProjectVersion]) -> Option<i64> {
+    let current = store::load_metadata_or_new(root).current_version;
+    current.filter(|number| versions.iter().any(|v| v.number == *number))
+}
+
+/// Whether model.py has moved on from the last version that built.
+fn unbuilt(root: &Path, versions: &[ProjectVersion]) -> bool {
+    let current = current_version(root, versions);
+    current.is_some() && versions::has_changes(root, versions, current)
+}
+
+/// Start model.py: warm when a live builder answers, cold otherwise. A warm
+/// failure is only ever a fallback signal, never a build failure.
+fn spawn_model(
+    warm: Option<WarmBuilder>,
+    interpreter: &Path,
+    root: &Path,
+) -> std::io::Result<BuildHandle> {
+    match warm.filter(|warm| warm.alive()) {
+        Some(warm) => warm.run(root).or_else(|_| run_model(interpreter, root)),
+        None => run_model(interpreter, root),
+    }
+}
+
 impl Pipeline {
     /// The observed state a fresh project opens with: the version history
     /// and the manifest's parameter list (no missing outputs: only a
@@ -126,10 +154,17 @@ impl Pipeline {
     /// [`crate::bridge::tests::cold_start_over_crashed_store_starts_turns`]
     /// pins the whole law end to end.
     fn load(root: &Path) -> Self {
+        let versions = versions::load_versions(root);
+        let unbuilt = unbuilt(root, &versions);
         Self {
             python_state: EnvState::Unknown,
-            activity: Activity::Idle,
-            versions: versions::load_versions(root),
+            activity: if unbuilt {
+                Activity::Failed(fl!("not-built"))
+            } else {
+                Activity::Idle
+            },
+            versions,
+            unbuilt,
             parameters: refresh_parameters(root),
             build_error: None,
             // empty until a turn or a successful build checks the outputs
@@ -403,10 +438,9 @@ impl Bridge {
         if std::env::var_os(TEST_CLAUDE_ENV).is_none() {
             session = session.with_settings_file(settings_file);
         }
-        tokio::spawn(
-            Drive::new(root.clone(), cmd_rx, msg_tx.clone(), Arc::clone(&pipeline))
-                .run(session.clone()),
-        );
+        let mut drive = Drive::new(root.clone(), cmd_rx, msg_tx.clone(), Arc::clone(&pipeline));
+        drive.interpreter = interpreter.clone();
+        tokio::spawn(drive.run(session.clone()));
         // a session left large and idle while the project was closed is
         // compacted in the background now; the first send preempts it
         session.arm_idle_compaction(&root);
@@ -552,16 +586,8 @@ impl Bridge {
             self.pipeline().activity = Activity::Failed(fl!("nessun-model-py-da-compilare"));
             return Err(BuildRefusal::NoModelScript);
         }
-        // warm when a live builder answers, cold otherwise — a warm failure
-        // is only ever a fallback signal, never a build failure
         let warm = self.pipeline().warm.clone();
-        let spawned = match warm.filter(|warm| warm.alive()) {
-            Some(warm) => warm
-                .run(&self.root)
-                .or_else(|_| run_model(&self.interpreter, &self.root)),
-            None => run_model(&self.interpreter, &self.root),
-        };
-        match spawned {
+        match spawn_model(warm, &self.interpreter, &self.root) {
             Ok(handle) => {
                 {
                     let mut pipeline = self.pipeline();
@@ -638,6 +664,7 @@ impl Bridge {
                 pipeline.parameters = refresh_parameters(&self.root);
                 pipeline.missing_outputs = Vec::new();
                 pipeline.build_error = None;
+                pipeline.unbuilt = false;
                 pipeline.activity =
                     Activity::Succeeded(fl!("versione-lld-ripristinata", version = number));
                 Ok(())
@@ -721,6 +748,15 @@ impl Bridge {
     /// The expected outputs not on disk (upstream `missingOutputs`).
     pub fn missing_outputs(&self) -> Vec<String> {
         self.pipeline().missing_outputs.clone()
+    }
+
+    /// The version the part on screen is from, when model.py no longer
+    /// builds to it; `None` while something is running.
+    pub fn not_built(&self) -> Option<i64> {
+        let pipeline = self.pipeline();
+        (pipeline.unbuilt && !pipeline.busy())
+            .then(|| current_version(&self.root, &pipeline.versions))
+            .flatten()
     }
 
     /// The recorded version history (upstream `history.versions`).
@@ -818,6 +854,17 @@ fn warm_builder_enabled() -> bool {
     std::env::var_os(TEST_CLAUDE_ENV).is_none()
 }
 
+/// What the turn was asked, for its version's entry.
+fn last_prompt(transcript: &ChatState) -> String {
+    transcript
+        .messages
+        .iter()
+        .rev()
+        .find(|row| row.role == Role::User)
+        .map(|row| row.text.clone())
+        .unwrap_or_default()
+}
+
 /// The status line for a refusal because python is not ready: the real
 /// reason when programs cannot start on the host, else the setup prompt.
 fn python_refusal_text() -> String {
@@ -898,6 +945,12 @@ struct Drive {
     cmds: CmdReceiver<Command>,
     out: UnboundedSender<Message>,
     pipeline: Arc<Mutex<Pipeline>>,
+    /// What builds a finished turn's model.py.
+    interpreter: PathBuf,
+    /// model.py as the running turn found it.
+    script_before: Option<Vec<u8>>,
+    /// The build a finished turn left to run, with its version's prompt.
+    follow_up: Option<(BuildHandle, String)>,
     /// Where the running (or last) turn's permission answers go.
     answerer: Option<PermissionAnswerer>,
     /// Every message the driver sent, with the activity the pipeline held
@@ -921,6 +974,9 @@ impl Drive {
             cmds,
             out,
             pipeline,
+            interpreter: default_interpreter(),
+            follow_up: None,
+            script_before: None,
             answerer: None,
             #[cfg(test)]
             sent: Mutex::new(Vec::new()),
@@ -967,7 +1023,14 @@ impl Drive {
                         .drain_turn(&mut events, || handle.cancel(), transcript)
                         .await;
                     match end {
-                        TurnEnd::Finished { succeeded } => self.continue_queue(succeeded),
+                        TurnEnd::Finished { succeeded } => match self.follow_up.take() {
+                            // the queue waits for the build's own end
+                            Some((handle, prompt)) => Phase::Building {
+                                handle,
+                                version_prompt: Some(prompt),
+                            },
+                            None => self.continue_queue(succeeded),
+                        },
                         TurnEnd::Closed => self.continue_queue(false),
                         TurnEnd::Shutdown => return shutdown(),
                     }
@@ -1124,6 +1187,7 @@ impl Drive {
             references: references.clone(),
             images,
         };
+        self.script_before = std::fs::read(folder::model_script(&self.root)).ok();
         let handle = session.send(&self.root, &request);
         self.answerer = Some(handle.answerer());
         let engine = handle.engine();
@@ -1260,9 +1324,12 @@ impl Drive {
                 // activity, outputs and parameters immediately (upstream's
                 // agentDidFinish saves before the UI hears)
                 let _ = store::save_chat(&self.root, &transcript.messages);
-                let record_prompt = if succeeded {
+                let record_prompt = if succeeded && self.build_after_turn(&transcript) {
+                    None
+                } else if succeeded {
                     self.settle_turn_outputs(&transcript, outcome)
                 } else {
+                    self.refresh_unbuilt();
                     self.pipeline().activity =
                         activity::next(Signal::TurnFinished(outcome), false, transcript.engine);
                     None
@@ -1386,6 +1453,7 @@ impl Drive {
                 .unwrap_or_else(|| fl!("compilazione-manuale-di-model-py"));
             self.record_version(&prompt);
         }
+        self.refresh_unbuilt();
         self.emit(Message::BuildFinished {
             outcome,
             version_prompt,
@@ -1408,19 +1476,37 @@ impl Drive {
         let complete = pipeline.missing_outputs.is_empty();
         pipeline.activity =
             activity::next(Signal::TurnFinished(outcome), complete, transcript.engine);
-        if complete {
-            Some(
-                transcript
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|row| row.role == Role::User)
-                    .map(|row| row.text.clone())
-                    .unwrap_or_default(),
-            )
-        } else {
-            None
+        complete.then(|| last_prompt(transcript))
+    }
+
+    /// A turn that changed model.py is done once the script has run: start
+    /// it, before anything reports success. False when there is nothing to
+    /// build or nothing to build it with.
+    fn build_after_turn(&mut self, transcript: &ChatState) -> bool {
+        let (ready, warm) = {
+            let pipeline = self.pipeline();
+            (pipeline.python_ready(), pipeline.warm.clone())
+        };
+        let script = std::fs::read(folder::model_script(&self.root)).ok();
+        if !ready || script.is_none() || script == self.script_before {
+            return false;
         }
+        match spawn_model(warm, &self.interpreter, &self.root) {
+            Ok(handle) => {
+                self.follow_up = Some((handle, last_prompt(transcript)));
+                let mut pipeline = self.pipeline();
+                pipeline.parameters = refresh_parameters(&self.root);
+                pipeline.activity = Activity::Working(fl!("compilazione-di-model-py"));
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn refresh_unbuilt(&mut self) {
+        let versions = self.pipeline().versions.clone();
+        let stale = unbuilt(&self.root, &versions);
+        self.pipeline().unbuilt = stale;
     }
 
     /// The successful turn's tail, after TurnFinished is forwarded: record
@@ -1433,6 +1519,7 @@ impl Drive {
         if let Some(prompt) = record_prompt {
             self.record_version(&prompt);
         }
+        self.refresh_unbuilt();
         self.emit(Message::TurnSuccessBookkeeping);
     }
 

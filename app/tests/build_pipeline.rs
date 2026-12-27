@@ -561,3 +561,59 @@ async fn restore_refused_while_busy() {
         std::env::remove_var("CAD_FAKE_PY_MODE");
     }
 }
+
+/// A turn that leaves model.py not running reports a failure, records no
+/// version, and leaves the last version that built marked as what is shown.
+#[tokio::test]
+async fn a_turn_with_a_script_that_does_not_run_is_not_a_success() {
+    app::localize::select("en");
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    let scenario = root.join("edit.jsonl");
+    let pong = std::fs::read_to_string(fixture_fake("scenarios/pong.jsonl")).unwrap();
+    std::fs::write(&scenario, format!("#sleep 800\n{pong}")).unwrap();
+    // SAFETY: fake env holds this suite's ENV_LOCK.
+    unsafe {
+        std::env::set_var("CAD_FAKE_PY_MODE", "copy");
+        std::env::set_var("CAD_FAKE_PY_FIXTURES", golden_fixtures());
+        std::env::set_var("CAD_TEST_CLAUDE", fake_agent());
+        std::env::set_var("CAD_FAKE_SCENARIO", &scenario);
+        std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
+    }
+    let (mut bridge, mut messages) =
+        Bridge::with_interpreter(fake_python()).launch(Settings::default(), root.clone());
+    bridge.mark_python_ready_for_test();
+    bridge.start_build(None).unwrap();
+    run_until(&mut messages, |m| {
+        matches!(m, Message::BuildFinished { .. })
+    })
+    .await;
+    assert_eq!(bridge.not_built(), None);
+    // SAFETY: as above.
+    unsafe { std::env::set_var("CAD_FAKE_PY_MODE", "fail") };
+    bridge.enqueue("longer".into(), Vec::new()).unwrap();
+    run_until(&mut messages, |m| {
+        matches!(m, Message::TurnStarted { .. })
+    })
+    .await;
+    // the agent's edit, while the turn runs
+    std::fs::write(root.join("model.py"), "wall = 2\nheight = broken\n").unwrap();
+    run_until(&mut messages, |m| {
+        matches!(m, Message::BuildFinished { .. })
+    })
+    .await;
+    assert!(matches!(bridge.activity(), Activity::Failed(_)));
+    assert_eq!(bridge.not_built(), Some(1));
+    assert_eq!(load_metadata(&root).unwrap().current_version, Some(1));
+    unsafe {
+        for name in [
+            "CAD_FAKE_PY_MODE",
+            "CAD_FAKE_PY_FIXTURES",
+            "CAD_FAKE_SCENARIO",
+            "CAD_TEST_CLAUDE",
+            "CAD_STUDIO_RUNNING_PROCESSES",
+        ] {
+            std::env::remove_var(name);
+        }
+    }
+}

@@ -570,6 +570,29 @@ pub fn view_notice(message: String) -> Element<'static, Message> {
         .into()
 }
 
+/// The line over a part that model.py no longer builds to, with its two ways
+/// on.
+pub fn view_not_built<M: Clone + 'static>(fix: M, back: M) -> Element<'static, M> {
+    let buttons = Row::new()
+        .spacing(8)
+        .push(crate::ui::button::push(fl!("not-built-fix"), Some(fix)))
+        .push(crate::ui::button::push(fl!("not-built-back"), Some(back)));
+    container(
+        Column::new()
+            .spacing(8)
+            .align_x(cosmic::iced::Alignment::Center)
+            .push(
+                text(fl!("not-built-line"))
+                    .size(12)
+                    .class(Tone::Primary.text(BACKDROP)),
+            )
+            .push(buttons),
+    )
+    .padding(10)
+    .class(surface::material_fill(Corner::M))
+    .into()
+}
+
 // ─── section controls (ModelPane.swift:181-200) ────────────────────────────
 
 /// The bottom-center section capsule: the X/Y/Z segmented picker

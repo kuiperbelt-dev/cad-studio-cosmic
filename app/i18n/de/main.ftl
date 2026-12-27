@@ -556,3 +556,12 @@ slicer-plates-left = Die anderen Platten dafür wurden nicht geöffnet.
 
 slicer-filament-missing = Der Drucker hat keine Voreinstellung für {$kinds}, daher wurde sein Standardfilament verwendet.
 slicer-filaments-clash = {$one} und {$other} drucken bei zu unterschiedlichen Temperaturen für eine gemeinsame Platte in OrcaSlicer. Verteile sie auf eigene Platten oder erlaube es in den Einstellungen von OrcaSlicer.
+not-built = Nicht erstellt
+not-built-line = Das ist die letzte Version, die funktioniert hat.
+not-built-fix = Vom Agenten beheben lassen
+not-built-back = Zu ihr zurückkehren
+not-built-title = Die letzte Änderung ließ sich nicht erstellen
+not-built-export = Die Version davor exportieren?
+not-built-export-go = Exportieren
+not-built-open = Die Version davor im Slicer öffnen?
+not-built-open-go = Öffnen

@@ -2,6 +2,7 @@
 //! each color and, with several plates, each plate's own printer. And the
 //! question "Open in Slicer" asks of a project without a printer.
 
+use super::project::Command;
 use cosmic::Element;
 use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
 use cosmic::iced::widget::text::Wrapping;
@@ -33,6 +34,8 @@ pub enum Sheet {
     Settings,
     /// Open in Slicer waits for a printer.
     SlicerPrinter(PrinterChoice),
+    /// Export or Open in Slicer over a part model.py no longer builds to.
+    NotBuilt(Command),
 }
 
 /// What the slicer question answers.
@@ -48,7 +51,29 @@ pub fn view<'a>(sheet: &'a Sheet, viewer: &'a ViewerPane) -> Element<'a, Message
     match sheet {
         Sheet::Settings => view_settings(viewer),
         Sheet::SlicerPrinter(choice) => view_ask(choice).map(Message::SlicerPrinter),
+        Sheet::NotBuilt(command) => view_not_built(*command),
     }
+}
+
+fn view_not_built<'a>(command: Command) -> Element<'a, Message> {
+    let (question, go) = match command {
+        Command::Export => (fl!("not-built-export"), fl!("not-built-export-go")),
+        _ => (fl!("not-built-open"), fl!("not-built-open-go")),
+    };
+    let actions = Row::new()
+        .spacing(crate::ui::button::ACTION_GAP)
+        .push(Space::new().width(Length::Fill))
+        .push(crate::ui::button::push(
+            fl!("annulla"),
+            Some(Message::SheetKey(true)),
+        ))
+        .push(push_as(PushRole::Default, go, Some(Message::SheetKey(false))));
+    let stack = Column::new()
+        .spacing(14)
+        .push(crate::sheets::headline(fl!("not-built-title")))
+        .push(crate::sheets::callout(question))
+        .push(actions);
+    crate::ui::surface::sheet_card(stack, 380.0)
 }
 
 fn view_settings(viewer: &ViewerPane) -> Element<'_, Message> {

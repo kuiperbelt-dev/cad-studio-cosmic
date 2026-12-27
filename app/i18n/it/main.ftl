@@ -556,3 +556,12 @@ slicer-plates-left = Gli altri suoi piatti non sono stati aperti.
 
 slicer-filament-missing = La stampante non ha un profilo per {$kinds}: è stato usato il suo filamento predefinito.
 slicer-filaments-clash = {$one} e {$other} stampano a temperature troppo distanti per lo stesso piatto in OrcaSlicer. Mettili su piatti separati o consentilo nelle preferenze di OrcaSlicer.
+not-built = Non generato
+not-built-line = Questa è l’ultima versione funzionante.
+not-built-fix = Chiedi all’agente di correggere
+not-built-back = Torna a questa
+not-built-title = L’ultima modifica non è stata generata
+not-built-export = Esportare la versione precedente?
+not-built-export-go = Esporta
+not-built-open = Aprire la versione precedente nello slicer?
+not-built-open-go = Apri

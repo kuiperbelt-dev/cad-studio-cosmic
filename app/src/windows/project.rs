@@ -875,6 +875,25 @@ impl ProjectWindow {
                 self.viewer.set_compare(version);
                 Task::none()
             }
+            Viewer::Parameters(parameters_view::Message::FixBuild) => {
+                let traceback = self
+                    .chat
+                    .messages
+                    .iter()
+                    .rev()
+                    .find(|row| row.action == Some(store::Action::AskClaudeToFix))
+                    .and_then(|row| row.detail.clone())
+                    .unwrap_or_default();
+                let _ = self.bridge.ask_agent_to_fix(&traceback);
+                self.set_activity(self.bridge.activity());
+                Task::none()
+            }
+            Viewer::Parameters(parameters_view::Message::GoBack) => {
+                match self.bridge.not_built() {
+                    Some(number) => self.restore(number),
+                    None => Task::none(),
+                }
+            }
             // the slider/field commit the pane emits (the pane's local
             // half — value snap, draft clear — already ran): the bridge
             // rewrites model.py and starts the build, and the working
@@ -999,7 +1018,11 @@ impl ProjectWindow {
         let Ok(destination) = result else {
             return Task::none();
         };
-        let files = export_files(&self.root);
+        // a script that does not build does not go out beside an older part
+        let files = match self.bridge.not_built() {
+            Some(number) => export_files(&folder::version_dir(&self.root, number)),
+            None => export_files(&self.root),
+        };
         CosmicTask::future(async move {
             Message::ExportDone(crate::app::zip_package(destination, files).await)
         })
@@ -1416,10 +1439,11 @@ impl ProjectWindow {
                 if !self.output_dir().join(folder::MODEL_3MF).exists() {
                     return Task::none();
                 }
-                let name = self.name.clone();
-                CosmicTask::future(async move {
-                    Message::ExportChosen(crate::app::choose_save_file(&name).await)
-                })
+                if self.bridge.not_built().is_some() {
+                    self.sheet = Some(Sheet::NotBuilt(command));
+                    return Task::none();
+                }
+                self.choose_export()
             }
             Command::Reveal => {
                 let root = self.root.clone();
@@ -1429,17 +1453,41 @@ impl ProjectWindow {
                 })
             }
             Command::OpenInSlicer => {
-                // one at a time: two would write the same project
-                if std::mem::replace(&mut self.slicer_opening, true) {
+                if self.bridge.not_built().is_some() {
+                    self.sheet = Some(Sheet::NotBuilt(command));
                     return Task::none();
                 }
-                let settled = store::load_metadata_or_new(&self.root).opens_without_printer;
-                Self::open_slicer(self.slicer_request(), !settled)
+                self.open_in_slicer()
             }
             Command::ProjectSettings => {
                 self.show_settings();
                 Task::none()
             }
+        }
+    }
+
+    fn choose_export(&mut self) -> Task<Message> {
+        let name = self.name.clone();
+        CosmicTask::future(async move {
+            Message::ExportChosen(crate::app::choose_save_file(&name).await)
+        })
+    }
+
+    fn open_in_slicer(&mut self) -> Task<Message> {
+        // one at a time: two would write the same project
+        if std::mem::replace(&mut self.slicer_opening, true) {
+            return Task::none();
+        }
+        let settled = store::load_metadata_or_new(&self.root).opens_without_printer;
+        Self::open_slicer(self.slicer_request(), !settled)
+    }
+
+    /// The old version was asked for knowingly: go on with `command`.
+    fn keep_old_version(&mut self, command: Command) -> Task<Message> {
+        self.sheet = None;
+        match command {
+            Command::Export => self.choose_export(),
+            _ => self.open_in_slicer(),
         }
     }
 
@@ -1538,6 +1586,11 @@ impl ProjectWindow {
                     Ask::Cancel
                 };
                 return self.slicer_printer(answer);
+            }
+            Some(Sheet::NotBuilt(_)) if escape => self.sheet = None,
+            Some(Sheet::NotBuilt(command)) => {
+                let command = *command;
+                return self.keep_old_version(command);
             }
             Some(Sheet::SlicerPrinter(_)) | None => {}
         }
@@ -1690,6 +1743,7 @@ impl ProjectWindow {
                         busy: self.is_busy(),
                         versions: &versions,
                         compare: self.bridge.compare_version(),
+                        not_built: self.bridge.not_built().is_some(),
                     };
                     self.viewer
                         .view_model_3d(Some(overlay))

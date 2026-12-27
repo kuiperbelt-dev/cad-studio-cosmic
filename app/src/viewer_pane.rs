@@ -1386,6 +1386,7 @@ impl ViewerPane {
             parameters_view::Message::Close => self.parameters_visible = false,
             // The shell owns compare state; the picker's report stops here.
             parameters_view::Message::Compare(_) => {}
+            parameters_view::Message::FixBuild | parameters_view::Message::GoBack => {}
             // The busy-gated slider's placeholder (parameters_view docs).
             parameters_view::Message::Inert => {}
         }
@@ -1504,6 +1505,13 @@ impl ViewerPane {
                 self.project_prints_on().map(|(printer, _)| printer),
             );
             stack = stack.push(container(card).padding([32.0, 0.0, 0.0, 10.0]));
+        }
+        if overlay.as_ref().is_some_and(|ctx| ctx.not_built) {
+            let line = parts_overlay::view_not_built(
+                Message::Parameters(parameters_view::Message::FixBuild),
+                Message::Parameters(parameters_view::Message::GoBack),
+            );
+            stack = stack.push(bottom_center(container(line).padding([10, 10])));
         }
         if let Some(ctx) = overlay.filter(|_| self.show_parameters_overlay()) {
             let parameters = parameters_view::view_parameters(
@@ -3276,6 +3284,7 @@ mod tests {
             pane.parameters.collapsed = collapsed;
             for busy in [false, true] {
                 let ctx = OverlayContext {
+            not_built: false,
                     previous: &previous,
                     busy,
                     versions: &versions,
@@ -3287,6 +3296,7 @@ mod tests {
         // hidden → the overlay layer never mounts
         pane.parameters_visible = false;
         let ctx = OverlayContext {
+            not_built: false,
             previous: &previous,
             busy: false,
             versions: &versions,
