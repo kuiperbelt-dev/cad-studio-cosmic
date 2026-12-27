@@ -164,8 +164,8 @@ Remove a queued message with its cross.
 
 To stop, click the stop button, or press Escape or Ctrl+period. Your part is left as it was before the message.
 If CAD Studio dies mid-message, the next open puts the part back, unless `model.py` or the versions have
-changed since. Scripts and output files that were replaced are in `.cadstudio/replaced/`, which keeps the
-newest five of each.
+changed since. Scripts and output files that were replaced are in `.cadstudio/replaced/`: the newest 50
+scripts and the newest five copies of the output files.
 Stopping, or an error, holds the queue: click
 **Send now**, or type the next message and the queued ones go with it.
 

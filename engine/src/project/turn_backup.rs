@@ -187,8 +187,11 @@ pub fn discard(root: &Path) -> std::io::Result<()> {
     std::fs::remove_dir_all(old)
 }
 
-/// How many of each kind of copy `replaced/` keeps.
+/// How many copies of each kind of folder `replaced/` keeps.
 const REPLACED_KEPT: usize = 5;
+
+/// How many scripts it keeps. They are small, and one may hold edits made by hand.
+const REPLACED_SCRIPTS_KEPT: usize = 50;
 
 /// Drop the oldest copies of each kind from `replaced/`. Only names the app
 /// writes there count; anything else in the folder stays.
@@ -220,7 +223,12 @@ pub(super) fn prune_replaced(root: &Path) {
     for (prefix, _, path, is_dir) in ours {
         let count = seen.entry(prefix).or_insert(0);
         *count += 1;
-        if *count > REPLACED_KEPT {
+        let kept = if is_dir {
+            REPLACED_KEPT
+        } else {
+            REPLACED_SCRIPTS_KEPT
+        };
+        if *count > kept {
             // a copy that cannot be removed now is tried again next time
             let _ = if is_dir {
                 std::fs::remove_dir_all(path)
@@ -387,7 +395,7 @@ mod tests {
         let root = dir.path();
         let folder = replaced_dir(root);
         std::fs::create_dir_all(&folder).unwrap();
-        for at in [1, 2, 3, 4, 5, 6, 10] {
+        for at in 1..=52 {
             std::fs::write(folder.join(format!("model-{at}.py")), "s").unwrap();
         }
         for at in 1..=6 {
@@ -399,9 +407,9 @@ mod tests {
         set_aside(root, b"newest").unwrap();
 
         let has = |name: &str| folder.join(name).exists();
-        // the new one, then 10, 6, 5 and 4
+        // the new one, then 52 down to 4
         assert!(!has("model-1.py") && !has("model-2.py") && !has("model-3.py"));
-        assert!(has("model-4.py") && has("model-6.py") && has("model-10.py"));
+        assert!(has("model-4.py") && has("model-10.py") && has("model-52.py"));
         assert!(!has("output-1") && has("output-2") && has("output-6"));
         assert!(has("notes.txt") && has("model-mine.py") && has("output-final"));
     }

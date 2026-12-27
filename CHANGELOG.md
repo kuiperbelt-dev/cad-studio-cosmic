@@ -29,7 +29,7 @@
 - During the setup the progress bar keeps moving, and a download of known size shows its megabytes.
 - Closing the last window or quitting during the setup asks first.
 - Check in Settings can be canceled.
-- .cadstudio/replaced/ keeps only the newest five copies of each kind.
+- .cadstudio/replaced/ keeps only the newest 50 scripts and the newest five copies of the output files.
 - A project opens with the cursor in the message box, and Ctrl+comma there opens Settings.
 - The header says "Setup not finished", not "Ready", while the modeling tools are missing.
 - Return on the Quit question keeps CAD Studio working.
