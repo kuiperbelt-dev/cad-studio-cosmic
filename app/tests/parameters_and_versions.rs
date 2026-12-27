@@ -8,7 +8,7 @@
 //! rewriting model.py and rebuilding through the fake interpreter (the
 //! watcher-driven reload rebuilding the scene) for version 2, a second
 //! commit recording version 3, `restore(2)` returning
-//! model.py/chat/output to the first slider's snapshot, and the compare
+//! model.py/output to the first slider's snapshot, and the compare
 //! picker parsing version 3's parameters from its stored model.py copy.
 //! The driver-appended version rows must render LIVE in the window's
 //! chat, and the build activity must reach the window (the header's
@@ -386,7 +386,7 @@ async fn startup_check_through_slider_to_restore() {
     assert_eq!(window.metadata.current_version, Some(3));
     let _ = collect_reloads(&reloads, &[ReloadKind::Mesh]); // drain the burst
 
-    // ── restore(2) through the window's own message: model.py, chat and
+    // ── restore(2) through the window's own message: model.py and
     // output return to the first slider's snapshot
     std::fs::write(root.join("output/sentinel.txt"), b"post-v3").unwrap();
     let _ = window.update(Message::Restore(2));
@@ -397,8 +397,8 @@ async fn startup_check_through_slider_to_restore() {
     assert_eq!(load_metadata(&root).unwrap().current_version, Some(2));
     assert_eq!(
         window.chat.messages.last().unwrap().detail.as_deref(),
-        Some("2"),
-        "the window's transcript is the restored snapshot's"
+        Some("3"),
+        "the conversation stays whole"
     );
     assert!(
         !root.join("output/sentinel.txt").exists(),

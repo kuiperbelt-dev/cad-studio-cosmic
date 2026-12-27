@@ -665,17 +665,16 @@ impl Bridge {
         )
     }
 
-    /// Swap a recorded version back in (upstream `restore`,
-    /// Project.swift:308-321): refuses while busy; on success the metadata
-    /// points at the restored version (its session id, its number) and the
-    /// observed state reloads — parameters re-read from the restored
-    /// manifest, `build_error` and `missing_outputs` cleared, the activity
-    /// announcing the restore. An engine failure surfaces as the failed
-    /// activity plus `build_error`, like upstream's catch branch.
+    /// Swap a recorded version's script and outputs back in (upstream
+    /// `restore`, Project.swift:308-321): refuses while busy; on success the
+    /// metadata points at the restored version and the observed state reloads
+    /// — parameters re-read from the restored manifest, `build_error` and
+    /// `missing_outputs` cleared, the activity announcing the restore. The
+    /// conversation and the agent's session stay. An engine failure surfaces
+    /// as the failed activity plus `build_error`.
     ///
     /// Parity note: upstream does NOT reset `compareVersion` on restore —
-    /// the picker's selection (and the values parsed from that version)
-    /// survive the swap, so the port keeps them too.
+    /// the picker's selection survives the swap, so the port keeps it too.
     pub fn restore(&mut self, number: i64) -> Result<(), BuildRefusal> {
         if self.pipeline().busy() {
             return Err(BuildRefusal::Busy);
@@ -688,19 +687,14 @@ impl Bridge {
             .iter()
             .find(|version| version.number == number)
             .map(|version| {
-                versions::restore(&self.root, version)
-                    .map(|()| version.session_id.clone())
-                    .map_err(|err| err.to_string())
+                versions::restore(&self.root, version).map_err(|err| err.to_string())
             })
             .unwrap_or_else(|| Err(fl!("version-not-in-history", version = number)));
         match outcome {
-            Ok(session_id) => {
+            Ok(()) => {
+                // the conversation goes on: only the part goes back
                 let _ = store::update_metadata(&self.root, |metadata| {
-                    metadata.session_id = session_id;
                     metadata.current_version = Some(number);
-                    // the session gone back to may have been told of
-                    // another printer
-                    metadata.printer_told = Some(store::TOLD_UNKNOWN.to_string());
                 });
                 let mut pipeline = self.pipeline();
                 pipeline.parameters = refresh_parameters(&self.root);

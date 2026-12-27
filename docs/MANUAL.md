@@ -118,8 +118,8 @@ recent project to open it, show it in Files or remove it from the list.
 ![The welcome window: Create New Project, Open Existing Project and three recent projects](images/welcome.png)
 
 Each project has its own window. To open another, start CAD Studio again and choose it in the welcome window.
-Closing a window stops that project's agent and leaves the others working. Ctrl+Q closes them all, and asks first
-while one is working.
+Closing a window or pressing Ctrl+Q asks first while a project is working. Closing one window leaves the others
+working.
 
 To create a project, click **Create New Project…**, type a name, click **Next** and choose where the folder
 goes. The name cannot start with a period or contain `/` or `:`.
@@ -159,7 +159,8 @@ The chat shows the agent's text and each step it takes. Open a step to see its i
 You can keep typing. Messages sent during a turn are queued and go out together as one when the turn ends.
 Remove a queued message with its cross.
 
-To stop, click the stop button, or press Escape or Ctrl+period. Stopping, or an error, holds the queue: click
+To stop, click the stop button, or press Escape or Ctrl+period. Your part is left as it was before the message.
+Stopping, or an error, holds the queue: click
 **Send now**, or type the next message and the queued ones go with it.
 
 An ACP agent may ask permission before an action. The turn waits until you answer.
@@ -314,11 +315,13 @@ The drawing pane shows the pages the script drew: the whole object, then one pag
 ## Versions
 
 Every turn or build that changes `model.py` is saved as a version. The clock button in the header lists them.
-Click one to restore its script, its output files and the chat as it was.
+Click one to restore its script and its output files. The chat stays as it is.
 
-Restoring replaces `model.py`, everything in `output/` and the chat, without asking. Later versions stay in the
-list, so you can go back to them. Not kept: edits to `model.py` that you have not built, and messages sent after
-the newest version.
+Restoring replaces `model.py` and everything in `output/`, without asking. Later versions stay in the list, so you
+can go back to them. A script that is in no version is first copied to `.cadstudio/replaced/`.
+
+A change that does not build gets no version. The part shown is the last one that worked, and Export and Open in
+Slicer ask before using it.
 
 ![The version list with two versions](images/versions.png)
 

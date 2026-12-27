@@ -7,6 +7,7 @@
 - A change that does not build no longer gets a green tick or a version. The part shown says it is the last one that worked, and Export and Open in Slicer ask first.
 - Stop leaves your part as it was before the message. Closing a project that is still working asks first.
 - A conversation that cannot be read is kept as a file and no longer written over.
+- Going back to a version changes the part and leaves the conversation whole.
 
 ## 1.4.1 (2026-12-24)
 

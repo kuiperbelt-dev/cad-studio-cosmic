@@ -99,15 +99,16 @@ pub fn record(
     Ok(version)
 }
 
-/// Swap a version back in: `model.py` and `.cadstudio/chat.json` are
-/// remove-then-copy-if-present (a version recorded without them restores to
-/// their absence), every entry in `output/` is removed, then the version's
-/// `output/` contents are copied in. A version with no `output/` dir just
-/// leaves `output/` empty. Metadata is the caller's business.
+/// Swap a version back in: `model.py` is remove-then-copy-if-present (a
+/// version recorded without one restores to its absence), every entry in
+/// `output/` is removed, then the version's `output/` contents are copied in.
+/// A version with no `output/` dir just leaves `output/` empty. The
+/// conversation stays as it is, and a script no version holds is kept in
+/// `.cadstudio/replaced/`. Metadata is the caller's business.
 pub fn restore(project_root: &Path, version: &ProjectVersion) -> Result<(), VersionError> {
     let dir = version_dir(project_root, version.number);
+    keep_unrecorded_script(project_root)?;
     replace_with(&project_root.join(MODEL_SCRIPT), &dir.join(MODEL_SCRIPT))?;
-    replace_with(&folder::chat_path(project_root), &dir.join(CHAT_FILE))?;
     let output = project_root.join(OUTPUT_DIR);
     for entry in std::fs::read_dir(&output)? {
         remove_path(&entry?.path())?;
@@ -117,6 +118,20 @@ pub fn restore(project_root: &Path, version: &ProjectVersion) -> Result<(), Vers
         copy_entries(entries.flatten(), &output)?;
     }
     Ok(())
+}
+
+fn keep_unrecorded_script(project_root: &Path) -> std::io::Result<()> {
+    let Ok(script) = std::fs::read(folder::model_script(project_root)) else {
+        return Ok(());
+    };
+    let recorded = load_versions(project_root).iter().any(|version| {
+        let copy = folder::model_script(&version_dir(project_root, version.number));
+        std::fs::read(copy).is_ok_and(|copy| copy == script)
+    });
+    if recorded {
+        return Ok(());
+    }
+    super::turn_backup::set_aside(project_root, &script)
 }
 
 /// The parameter values a version was recorded with, keyed for the

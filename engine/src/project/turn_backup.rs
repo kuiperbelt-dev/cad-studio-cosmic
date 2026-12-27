@@ -31,6 +31,14 @@ pub fn end(root: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Keep a script that is about to be replaced.
+pub(super) fn set_aside(root: &Path, script: &[u8]) -> std::io::Result<()> {
+    let replaced = folder::support_dir(root).join("replaced");
+    std::fs::create_dir_all(&replaced)?;
+    let stamp = time::OffsetDateTime::now_utc().unix_timestamp_nanos();
+    std::fs::write(replaced.join(format!("model-{stamp}.py")), script)
+}
+
 /// Put model.py back as the unfinished turn found it, and output/ too when
 /// `version` (a version's folder) was recorded from that same script.
 /// `false` when no turn was left unfinished. The record stays until [`end`].
@@ -46,10 +54,7 @@ pub fn roll_back(root: &Path, version: Option<&Path>) -> std::io::Result<bool> {
         return Ok(true);
     }
     if let Some(now) = now {
-        let replaced = folder::support_dir(root).join("replaced");
-        std::fs::create_dir_all(&replaced)?;
-        let stamp = time::OffsetDateTime::now_utc().unix_timestamp_nanos();
-        std::fs::write(replaced.join(format!("model-{stamp}.py")), now)?;
+        set_aside(root, &now)?;
     }
     match &before {
         Some(before) => crate::storage::atomic_write(&script, before)?,

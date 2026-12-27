@@ -137,6 +137,8 @@ fn restore_swaps_everything_and_clears_output() {
     std::fs::write(root.join("model.py"), "wall = 9\n").unwrap();
     std::fs::write(root.join("output/stale.txt"), b"stale").unwrap();
     std::fs::remove_file(root.join("output/manifest.json")).unwrap();
+    let talk = r#"["said after version 1"]"#;
+    std::fs::write(root.join(".cadstudio/chat.json"), talk).unwrap();
     let _v2 = record(
         &root,
         &mut versions,
@@ -152,9 +154,16 @@ fn restore_swaps_everything_and_clears_output() {
     );
     assert!(root.join("output/manifest.json").exists());
     assert!(!root.join("output/stale.txt").exists()); // v2's file gone with v2's output
-    // current chat.json is the version's copy (byte-identical here; the
-    // caller reloads state from disk)
-    assert!(root.join(".cadstudio/chat.json").exists());
+    let chat = std::fs::read_to_string(root.join(".cadstudio/chat.json")).unwrap();
+    assert_eq!(chat, talk, "going back does not unsay anything");
+    assert!(!root.join(".cadstudio/replaced").exists(), "both were recorded");
+    std::fs::write(root.join("model.py"), "wall = 11\n").unwrap();
+    restore(&root, &v1).unwrap();
+    let kept: Vec<_> = std::fs::read_dir(root.join(".cadstudio/replaced"))
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect();
+    assert_eq!(kept, ["wall = 11\n"], "a script in no version is kept");
     // missing version output dir: tolerated, output/ simply emptied
     let orphan = at(9);
     std::fs::create_dir_all(engine::project::folder::versions_dir(&root).join("9")).unwrap();

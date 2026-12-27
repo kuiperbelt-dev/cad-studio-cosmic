@@ -3962,7 +3962,7 @@ mod tests {
         );
 
         // the restore-then-bookkeeping tail: restore v1 (disk moves to v1's
-        // pointer and session), bookkeep again — both still standing
+        // pointer), bookkeep again — still standing
         let _ = window.update(Message::Restore(1));
         assert_eq!(
             std::fs::read_to_string(root.join("model.py")).unwrap(),
@@ -3971,7 +3971,11 @@ mod tests {
         let _ = window.update(Message::Bridge(bridge::Message::TurnSuccessBookkeeping));
         let after = store::load_metadata(&root).unwrap();
         assert_eq!(after.current_version, Some(1));
-        assert_eq!(after.session_id.as_deref(), Some("session-v1"));
+        assert_eq!(
+            after.session_id.as_deref(),
+            Some("engine-session-2"),
+            "the conversation goes on"
+        );
     }
 
     /// The compare wiring's window half (upstream `compare(with:)`,

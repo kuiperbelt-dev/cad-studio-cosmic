@@ -518,14 +518,9 @@ async fn restore_returns_project_to_the_snapshot() {
     let metadata = load_metadata(&root).unwrap();
     assert_eq!(metadata.current_version, Some(1));
     assert_eq!(metadata.session_id, sid_v1);
-    // what that session has heard of a printer is not known
-    assert_eq!(
-        metadata.printer_told.as_deref(),
-        Some(engine::project::store::TOLD_UNKNOWN)
-    );
-    // the chat transcript is the snapshot's (summary row of v1 is the last)
+    // only the part goes back: the conversation is whole
     let chat = load_chat(&root).unwrap();
-    assert_eq!(chat.last().unwrap().detail.as_deref(), Some("1"));
+    assert_eq!(chat.last().unwrap().detail.as_deref(), Some("2"));
     // compare: previous parameter values are parsed from version 2's stored
     // model.py copy (the slider rewrite landed there before the snapshot)
     bridge.compare_with(Some(2));
