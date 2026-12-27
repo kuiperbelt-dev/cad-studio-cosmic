@@ -520,7 +520,7 @@ pub struct Bridge {
     out: UnboundedSender<Message>,
     pipeline: Arc<Mutex<Pipeline>>,
     root: PathBuf,
-    interpreter: PathBuf,
+    interpreter: Interpreter,
     /// The driver's session configuration, consulted only for the working
     /// label a send shows before the driver starts it (the driver's
     /// [`Message::TurnStarted`] then names the engine the turn runs).
@@ -543,7 +543,12 @@ impl BridgeBuilder {
         settings: Settings,
         root: impl Into<PathBuf>,
     ) -> (Bridge, UnboundedReceiver<Message>) {
-        Bridge::launch_with(self.interpreter, settings, settings_path(), root)
+        Bridge::launch_with(
+            Interpreter(Some(self.interpreter)),
+            settings,
+            settings_path(),
+            root,
+        )
     }
 }
 
@@ -556,7 +561,7 @@ impl Bridge {
         root: impl Into<PathBuf>,
     ) -> (Self, cosmic::Task<Message>) {
         let (bridge, messages) = Self::launch_with(
-            default_interpreter(),
+            Interpreter::default(),
             settings.load(),
             settings.path().to_path_buf(),
             root,
@@ -573,14 +578,14 @@ impl Bridge {
         settings: Settings,
         root: impl Into<PathBuf>,
     ) -> (Self, UnboundedReceiver<Message>) {
-        Self::launch_with(default_interpreter(), settings, settings_path(), root)
+        Self::launch_with(Interpreter::default(), settings, settings_path(), root)
     }
 
     /// `settings_file` is the file each turn re-reads its settings from;
     /// a scripted agent under test (the engine's override seam) ignores it,
     /// so the developer's own settings cannot decide a test turn.
     fn launch_with(
-        interpreter: PathBuf,
+        interpreter: Interpreter,
         settings: Settings,
         settings_file: PathBuf,
         root: impl Into<PathBuf>,
@@ -766,7 +771,7 @@ impl Bridge {
             return Err(BuildRefusal::NoModelScript);
         }
         let warm = self.pipeline().warm.clone();
-        match spawn_model(warm, &self.interpreter, &self.root) {
+        match spawn_model(warm, &self.interpreter.path(), &self.root) {
             Ok(handle) => {
                 {
                     let mut pipeline = self.pipeline();
@@ -1043,7 +1048,7 @@ impl Bridge {
         if pipeline.python_ready() {
             if pipeline.warm.is_none() && !pipeline.warm_starting && warm_builder_enabled() {
                 pipeline.warm_starting = true;
-                let interpreter = self.interpreter.clone();
+                let interpreter = self.interpreter.path();
                 let pipeline = Arc::clone(&self.pipeline);
                 tokio::spawn(async move {
                     let started =
@@ -1093,10 +1098,19 @@ impl Bridge {
     }
 }
 
-/// The shared venv's interpreter — the one path ambient (every other path in
-/// the bridge is injected).
-fn default_interpreter() -> PathBuf {
-    interpreter_path(&venv_dir())
+/// What builds run: the interpreter handed in, else the one of the
+/// environment that counts at that moment (the one path ambient; every other
+/// path in the bridge is injected).
+#[derive(Clone, Default)]
+struct Interpreter(Option<PathBuf>);
+
+impl Interpreter {
+    fn path(&self) -> PathBuf {
+        match &self.0 {
+            Some(path) => path.clone(),
+            None => interpreter_path(&venv_dir()),
+        }
+    }
 }
 
 /// Whether the warm builder may start. Off under the scripted-agent seam
@@ -1198,7 +1212,7 @@ struct Drive {
     out: UnboundedSender<Message>,
     pipeline: Arc<Mutex<Pipeline>>,
     /// What builds a finished turn's model.py.
-    interpreter: PathBuf,
+    interpreter: Interpreter,
     /// model.py as the running turn found it.
     script_before: Option<Vec<u8>>,
     /// The bridge handle is gone: nobody sees how this ends.
@@ -1231,7 +1245,7 @@ impl Drive {
             cmds,
             out,
             pipeline,
-            interpreter: default_interpreter(),
+            interpreter: Interpreter::default(),
             follow_up: None,
             script_before: None,
             closing_down: false,
@@ -1874,7 +1888,7 @@ impl Drive {
         if !ready || script.is_none() || script == self.script_before {
             return false;
         }
-        match spawn_model(warm, &self.interpreter, &self.root) {
+        match spawn_model(warm, &self.interpreter.path(), &self.root) {
             Ok(handle) => {
                 self.follow_up = Some((handle, last_prompt(transcript)));
                 let mut pipeline = self.pipeline();

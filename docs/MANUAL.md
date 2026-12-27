@@ -420,9 +420,11 @@ folder. It is not a sandbox.
 - Keep projects inside your home folder.
 - Settings and the Python environment are under `~/.var/app/dev.kuiperbelt.CadStudio/`, separate from a `.deb`
   or source install.
-- Coming from the Flatpak of version 1.4.1 or earlier, the settings and recent projects come along. The
-  Python environment is set up again. The old one stays in `~/.var/app/net.brownhouse.CadStudio/` until you
-  remove it.
+- Coming from the Flatpak of version 1.4.1 or earlier, the settings, recent projects and Python environment
+  come along. The environment is used where it is, in `~/.var/app/net.brownhouse.CadStudio/`, so keep that
+  folder: remove the old Flatpak without `--delete-data`.
+- Without that folder, or after **Reinstall**, CAD Studio sets up its own environment (about 340 MB to
+  download). The old folder can then be removed.
 
 If the permission has been removed, grant it again:
 
