@@ -354,6 +354,8 @@ pub struct ProjectWindow {
     pub size: (f32, f32),
     pub chat: ChatState,
     pub chat_pane: ChatPane,
+    /// The unsent message as it is on disk.
+    kept_draft: String,
     /// The engine the empty transcript names ([`chat_view::empty_state_engine`]
     /// as of the last settings change).
     pub engine: engine::agent::locator::AgentKind,
@@ -495,6 +497,10 @@ fn export_files(root: &Path) -> Vec<PathBuf> {
     files.into_iter().filter(|path| path.exists()).collect()
 }
 
+fn draft_path(root: &Path) -> PathBuf {
+    folder::support_dir(root).join("draft.txt")
+}
+
 impl ProjectWindow {
     /// Open a project (upstream `Project.init`, Project.swift:91-105):
     /// prepare the folder scaffolding, load metadata + the stored layout,
@@ -526,6 +532,7 @@ impl ProjectWindow {
     /// so a write any window made before this one opened shows here.
     fn assemble(root: PathBuf, store: &SettingsStore, bridge: Bridge) -> Self {
         let settings = &store.load();
+        let kept_draft = std::fs::read_to_string(draft_path(&root)).unwrap_or_default();
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let _ = store::prepare(&root);
         let name = root
@@ -576,9 +583,15 @@ impl ProjectWindow {
                 // re-seeds it per turn
                 let mut chat = ChatState::new(store::load_chat(&root).unwrap_or_default());
                 chat.engine = settings.agent_kind();
+                chat.draft = kept_draft.clone();
                 chat
             },
-            chat_pane: ChatPane::new(),
+            chat_pane: {
+                let mut pane = ChatPane::new();
+                pane.set_draft(&kept_draft);
+                pane
+            },
+            kept_draft: kept_draft.clone(),
             engine: chat_view::empty_state_engine(store),
             viewer: {
                 let mut pane = ViewerPane::new_with_settings(
@@ -1219,7 +1232,29 @@ impl ProjectWindow {
         if self.chat.draft != self.chat_pane.draft() {
             self.chat.draft = self.chat_pane.draft();
         }
+        self.keep_draft();
         task
+    }
+
+    /// The unsent message lives with the project, so that closing the window
+    /// (or a crash) does not lose it.
+    fn keep_draft(&mut self) {
+        let draft = self.chat_pane.draft();
+        if draft == self.kept_draft {
+            return;
+        }
+        let path = draft_path(&self.root);
+        let saved = if draft.trim().is_empty() {
+            std::fs::remove_file(path).or_else(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            })
+        } else {
+            engine::storage::atomic_write(&path, draft.as_bytes())
+        };
+        if saved.is_ok() {
+            self.kept_draft = draft;
+        }
     }
 
     fn update_bridge(&mut self, msg: bridge::Message) -> Task<Message> {
@@ -3636,6 +3671,26 @@ mod tests {
     /// 6.4: a restore writes its status line either way
     /// (Project.swift:319-321) — "Version N restored" on success, "Could
     /// not restore version N" on failure.
+    #[tokio::test]
+    async fn an_unsent_message_is_there_again_after_closing() {
+        let root = std::env::temp_dir().join(format!("cad-draft-{}", uuid::Uuid::new_v4()));
+        store::create_project(
+            root.parent().unwrap(),
+            root.file_name().unwrap().to_str().unwrap(),
+        )
+        .unwrap();
+        let open = || ProjectWindow::new(root.clone(), &SettingsStore::in_temp_dir()).0;
+        let mut window = open();
+        let _ = window.update(Message::Chat(chat_view::Message::SetDraft(
+            "a hook for my rail".into(),
+        )));
+        let mut window = open();
+        assert_eq!(window.chat_pane.draft(), "a hook for my rail");
+        assert_eq!(window.chat.draft, "a hook for my rail");
+        let _ = window.update(Message::Chat(chat_view::Message::SetDraft(String::new())));
+        assert_eq!(open().chat_pane.draft(), "");
+    }
+
     #[tokio::test]
     async fn restore_sets_the_status_line() {
         use engine::project::versions;

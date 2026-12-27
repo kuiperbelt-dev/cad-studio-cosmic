@@ -8,6 +8,7 @@
 - Stop leaves your part as it was before the message. Closing a project that is still working asks first.
 - A conversation that cannot be read is kept as a file and no longer written over.
 - Going back to a version changes the part and leaves the conversation whole.
+- A message you have typed but not sent is still there after closing the project.
 
 ## 1.4.1 (2026-12-24)
 
