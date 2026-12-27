@@ -29,6 +29,7 @@
 - During the setup the progress bar keeps moving, and a download of known size shows its megabytes.
 - Closing the last window or quitting during the setup asks first.
 - Check in Settings can be canceled.
+- .cadstudio/replaced/ keeps only the newest five copies of each kind.
 
 ## 1.4.1 (2026-12-24)
 
