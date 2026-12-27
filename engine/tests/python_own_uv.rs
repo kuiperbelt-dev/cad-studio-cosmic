@@ -399,3 +399,40 @@ fn releases_are_pinned_for_both_architectures_over_https() {
 fn a_test_is_never_given_the_real_download() {
     assert!(OwnUv::pinned().is_none());
 }
+
+/// The whole install against the real servers, for a machine with neither uv
+/// nor a usable Python, such as a fresh container. It leaves `/tmp/cad-real`
+/// behind so its size can be read.
+#[tokio::test]
+#[ignore = "downloads uv, Python and the packages from the internet"]
+async fn real_download() {
+    let (_, url, sha256) = RELEASES
+        .iter()
+        .find(|(arch, ..)| *arch == std::env::consts::ARCH)
+        .expect("no release for this processor");
+    let root = Path::new("/tmp/cad-real");
+    let own = OwnUv {
+        home: root.join("uv"),
+        url: (*url).to_string(),
+        sha256: (*sha256).to_string(),
+    };
+    let mut handle = env::reinstall(
+        &root.join("venv"),
+        &env::streaming_spawn(),
+        &env::command_probe(),
+        Some(&own),
+    );
+    let outcome = loop {
+        match handle.events.recv().await.expect("the install ended early") {
+            EnvEvent::Log(line) => println!("{line:?}"),
+            EnvEvent::Progress { .. } => {}
+            EnvEvent::Finished(outcome) => break outcome,
+        }
+    };
+    println!("{outcome:?}");
+    assert!(outcome.is_ok());
+    assert!(
+        own.program().exists(),
+        "this machine already has uv or a usable Python"
+    );
+}
