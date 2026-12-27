@@ -10,6 +10,8 @@ command: cad-studio
 
 finish-args:
   - --share=ipc
+  # On a first start with neither uv nor a usable Python, the app downloads uv.
+  - --share=network
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri

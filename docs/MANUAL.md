@@ -46,7 +46,9 @@ matplotlib and numpy. The installation downloads about 200 MB from PyPI and take
 
 - With [`uv`](https://docs.astral.sh/uv/) installed, the environment uses Python 3.12, which `uv` downloads if
   you do not have it.
-- Without `uv`, you need Python 3.10 to 3.13 with the `venv` module.
+- Without `uv`, a Python 3.10 to 3.13 with the `venv` module is used.
+- With neither, the app downloads `uv` and Python 3.12 into its own folder, `~/.local/share/cad-studio/uv`.
+  Nothing is added to your `PATH`.
 
 **Show Details** shows the installer's output. **Later** closes the sheet; building models stays unavailable
 until the environment is installed.
@@ -408,7 +410,8 @@ The Flatpak starts your agent, `uv` and Python on the host with `flatpak-spawn -
 `org.freedesktop.Flatpak` permission, which lets the app run any program as you, and it also has your home
 folder. It is not a sandbox.
 
-- Install the agent and `uv` or Python on the host. A Flatpak copy of them is not found.
+- Install the agent on the host, and `uv` or Python if you want yours used. A Flatpak copy of them is not
+  found.
 - Keep projects inside your home folder.
 - Settings and the Python environment are under `~/.var/app/net.brownhouse.CadStudio/`, separate from a `.deb`
   or source install.
@@ -489,10 +492,16 @@ presets need Node.js. The app gives the agent 30 seconds to answer when it start
 `npx` downloads an adapter for the first time: send the message again. **Settings > Agent > Check** tests only
 that the program is installed.
 
+### "The download failed"
+
+The first start on a computer without `uv` or Python 3.10 to 3.13 downloads `uv`. Check your network
+connection, then click **Install** again.
+
 ### "Neither uv nor Python 3.10–3.13 was found"
 
-Install `uv`, or a Python in that range, then use **Settings > Python > Reinstall…**. On Debian and Ubuntu the
-`venv` module is in the `python3-venv` package.
+This appears only on processors other than x86_64 and aarch64. Install `uv`, or a Python in that range, then
+use **Settings > Python > Reinstall…**. On Debian and Ubuntu the `venv` module is in the `python3-venv`
+package.
 
 ### "The Python environment has build123d X, which CAD Studio can't use yet. Install it again to get a version that works."
 

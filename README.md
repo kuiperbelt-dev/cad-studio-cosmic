@@ -26,7 +26,8 @@ It is a Rust port of [cad-studio](https://github.com/filippofinke/cad-studio) by
 - With Claude Code, the agent runs commands on your computer as you, without asking first. You can
   [restrict this](docs/MANUAL.md#what-the-agent-can-do-on-your-computer).
 - On first start the app installs its own Python environment: about 200 MB to download, about 750 MB on disk.
-  It uses [`uv`](https://docs.astral.sh/uv/) if present, otherwise Python 3.10 to 3.13 with `venv`.
+  It uses [`uv`](https://docs.astral.sh/uv/) or Python 3.10 to 3.13 if you have one. Otherwise it downloads
+  `uv` and Python for itself.
 
 ## Install
 
@@ -70,8 +71,8 @@ The Flatpak keeps the settings, the Python environment and the cache under
 The app has no account, server or telemetry of its own. Network traffic comes from:
 
 - your agent, which talks to its maker's service;
-- the Python setup, which downloads build123d, matplotlib and numpy from PyPI (with `uv`, also Python 3.12
-  if you do not have it);
+- the Python setup, which downloads build123d, matplotlib and numpy from PyPI. With `uv`, it also downloads
+  Python 3.12 if you do not have it, and `uv` itself from PyPI if neither is there;
 - the two Agent Client Protocol adapters, which `npx` downloads from npm;
 - links you click in the chat.
 

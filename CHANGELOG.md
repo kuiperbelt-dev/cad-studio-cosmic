@@ -1,5 +1,9 @@
 # CAD Studio changelog
 
+## 1.4.2 (not released yet)
+
+- Install on first start works on a computer without uv or Python 3.10 to 3.13, such as a new Ubuntu or Pop!_OS 26.04. CAD Studio downloads what it needs into its own folder.
+
 ## 1.4.1 (2026-12-24)
 
 - Open in Slicer keeps every setting of your own filament presets when a project uses two or more filaments. Settings that only one of them had were left out, and the slicer showed that preset as modified.
