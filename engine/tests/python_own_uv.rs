@@ -214,10 +214,7 @@ async fn a_lost_connection_leaves_nothing_and_the_next_try_works() {
     let (url, _) = serve(wheel(), Serve::Cut);
     let mut machine = Machine::new(url, sum(&wheel()));
     let events = drain(machine.install(&bare())).await;
-    assert!(
-        matches!(error(&events), InstallError::DownloadFailed { .. }),
-        "{events:?}"
-    );
+    assert_eq!(error(&events), InstallError::ConnectionLost, "{events:?}");
     assert_nothing_left(&machine);
 
     machine.own.url = serve(wheel(), Serve::All).0;
@@ -233,10 +230,8 @@ async fn offline_fails_with_the_reason_in_the_log() {
     drop(closed);
     let machine = Machine::new(url, sum(&wheel()));
     let events = drain(machine.install(&bare())).await;
-    let InstallError::DownloadFailed { detail } = error(&events) else {
-        panic!("{events:?}");
-    };
-    assert!(logged(&events, &detail));
+    assert_eq!(error(&events), InstallError::ConnectionLost);
+    assert!(logged(&events, "io: Connection refused (os error 111)"));
     assert_nothing_left(&machine);
 }
 

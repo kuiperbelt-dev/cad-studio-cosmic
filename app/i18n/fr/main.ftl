@@ -131,7 +131,7 @@ generale = Général
 griglia = Grille
 ha-ragionato-per-lld-s = A réfléchi pendant {$seconds} s
 ignora-le-configurazioni-personali-dell-agente = Ignorer la configuration personnelle de l’agent
-il-comando-non-riuscito-controlla-il-log-per-i-dettagli = La commande « {$command} » a échoué. Consultez le journal pour plus de détails.
+il-comando-non-riuscito-controlla-il-log-per-i-dettagli = L’installation n’a pas abouti. La raison figure dans les détails.
 il-file-3mf-non-contiene-triangoli = Le fichier 3MF ne contient aucun triangle.
 il-file-3mf-non-leggibile = Le fichier 3MF est illisible.
 il-file-stl-non-contiene-triangoli = Le fichier STL ne contient aucun triangle.
@@ -422,9 +422,9 @@ acp-permission-more =
     }
 # Port addition (no upstream key).
 python-not-found = Ni uv ni Python 3.10–3.13 n’ont été trouvés. Installez uv, ou Python 3.12 avec le module venv, et réessayez.
-download-failed = Le téléchargement a échoué. Vérifiez votre connexion réseau et réessayez.
+download-failed = Le téléchargement a échoué. Vérifiez votre connexion réseau, puis cliquez sur Réessayer.
 download-mismatch = Le fichier téléchargé n’était pas celui attendu par CAD Studio : il a été supprimé. Réessayez plus tard.
-disk-full = L’espace libre sur le disque est insuffisant. Libérez de l’espace et réessayez.
+disk-full = L’espace libre sur le disque est insuffisant. Libérez de l’espace, puis cliquez sur Réessayer.
 download-not-saved = Impossible d’enregistrer le téléchargement : { $error }
 # Port addition (no upstream key).
 memoria-grafica-insufficiente = Mémoire graphique insuffisante pour tout afficher. Fermer d’autres programmes qui utilisent la carte graphique peut aider.
@@ -585,3 +585,6 @@ no-slicer-title = Aucun trancheur trouvé
 no-slicer-text = Installez-en un, par exemple OrcaSlicer ou Bambu Studio.
 show-the-file = Afficher le fichier
 open-store = Ouvrir COSMIC Store
+connection-lost = La connexion Internet a été perdue. Vérifiez-la, puis cliquez sur Réessayer.
+download-refused = Le serveur de téléchargement a refusé un fichier. Patientez un peu, puis cliquez sur Réessayer.
+try-again = Réessayer

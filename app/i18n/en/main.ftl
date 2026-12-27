@@ -131,7 +131,7 @@ generale = General
 griglia = Grid
 ha-ragionato-per-lld-s = Thought for {$seconds} s
 ignora-le-configurazioni-personali-dell-agente = Ignore the agent's personal configuration
-il-comando-non-riuscito-controlla-il-log-per-i-dettagli = The command “{$command}” failed. Check the log for details.
+il-comando-non-riuscito-controlla-il-log-per-i-dettagli = The installation didn’t finish. Show Details says why.
 il-file-3mf-non-contiene-triangoli = The 3MF file contains no triangles.
 il-file-3mf-non-leggibile = The 3MF file can’t be read.
 il-file-stl-non-contiene-triangoli = The STL file contains no triangles.
@@ -422,9 +422,9 @@ acp-permission-more =
     }
 # Port addition (no upstream key).
 python-not-found = Neither uv nor Python 3.10–3.13 was found. Install uv, or Python 3.12 with the venv module, and try again.
-download-failed = The download failed. Check your network connection and try again.
+download-failed = The download failed. Check your network connection, then press Try Again.
 download-mismatch = The downloaded file didn’t match what CAD Studio expected, so it was deleted. Try again later.
-disk-full = There isn’t enough free space on the disk. Free some space and try again.
+disk-full = There isn’t enough free space on the disk. Free some space, then press Try Again.
 download-not-saved = The download couldn’t be saved: { $error }
 # Port addition (no upstream key).
 memoria-grafica-insufficiente = Not enough graphics memory to show everything. Closing other programs that use the graphics card can help.
@@ -585,3 +585,6 @@ no-slicer-title = No slicer found
 no-slicer-text = Install one, such as OrcaSlicer or Bambu Studio.
 show-the-file = Show the File
 open-store = Open COSMIC Store
+connection-lost = The internet connection was lost. Check it, then press Try Again.
+download-refused = The download server refused a file. Wait a while, then press Try Again.
+try-again = Try Again

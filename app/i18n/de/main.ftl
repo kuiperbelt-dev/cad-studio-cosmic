@@ -131,7 +131,7 @@ generale = Allgemein
 griglia = Raster
 ha-ragionato-per-lld-s = {$seconds} s nachgedacht
 ignora-le-configurazioni-personali-dell-agente = Persönliche Konfiguration des Agenten ignorieren
-il-comando-non-riuscito-controlla-il-log-per-i-dettagli = Der Befehl „{$command}“ ist fehlgeschlagen. Details findest du im Protokoll.
+il-comando-non-riuscito-controlla-il-log-per-i-dettagli = Die Installation wurde nicht abgeschlossen. Der Grund steht unter „Details einblenden“.
 il-file-3mf-non-contiene-triangoli = Die 3MF-Datei enthält keine Dreiecke.
 il-file-3mf-non-leggibile = Die 3MF-Datei kann nicht gelesen werden.
 il-file-stl-non-contiene-triangoli = Die STL-Datei enthält keine Dreiecke.
@@ -422,9 +422,9 @@ acp-permission-more =
     }
 # Port addition (no upstream key).
 python-not-found = Weder uv noch Python 3.10–3.13 wurde gefunden. Installiere uv oder Python 3.12 mit dem Modul venv und versuche es erneut.
-download-failed = Der Download ist fehlgeschlagen. Prüfe deine Netzwerkverbindung und versuche es erneut.
+download-failed = Der Download ist fehlgeschlagen. Prüfe deine Netzwerkverbindung und drücke dann „Erneut versuchen“.
 download-mismatch = Die geladene Datei war nicht die, die CAD Studio erwartet hat, und wurde gelöscht. Versuche es später erneut.
-disk-full = Auf dem Datenträger ist nicht genug Platz frei. Schaffe Platz und versuche es erneut.
+disk-full = Auf dem Datenträger ist nicht genug Platz frei. Schaffe Platz und drücke dann „Erneut versuchen“.
 download-not-saved = Der Download konnte nicht gespeichert werden: { $error }
 # Port addition (no upstream key).
 memoria-grafica-insufficiente = Nicht genug Grafikspeicher, um alles anzuzeigen. Es kann helfen, andere Programme zu schließen, die die Grafikkarte nutzen.
@@ -585,3 +585,6 @@ no-slicer-title = Kein Slicer gefunden
 no-slicer-text = Installiere einen, etwa OrcaSlicer oder Bambu Studio.
 show-the-file = Datei anzeigen
 open-store = COSMIC Store öffnen
+connection-lost = Die Internetverbindung ist abgebrochen. Prüfe sie und drücke dann „Erneut versuchen“.
+download-refused = Der Download-Server hat eine Datei verweigert. Warte etwas und drücke dann „Erneut versuchen“.
+try-again = Erneut versuchen

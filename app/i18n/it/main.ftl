@@ -131,7 +131,7 @@ generale = Generale
 griglia = Griglia
 ha-ragionato-per-lld-s = Ha ragionato per {$seconds} s
 ignora-le-configurazioni-personali-dell-agente = Ignora le configurazioni personali dell’agente
-il-comando-non-riuscito-controlla-il-log-per-i-dettagli = Il comando “{$command}” non è riuscito. Controlla il log per i dettagli.
+il-comando-non-riuscito-controlla-il-log-per-i-dettagli = L’installazione non è stata completata. Il motivo è in Mostra dettagli.
 il-file-3mf-non-contiene-triangoli = Il file 3MF non contiene triangoli.
 il-file-3mf-non-leggibile = Il file 3MF non è leggibile.
 il-file-stl-non-contiene-triangoli = Il file STL non contiene triangoli.
@@ -422,9 +422,9 @@ acp-permission-more =
     }
 # Port addition (no upstream key).
 python-not-found = Non è stato trovato né uv né un Python 3.10–3.13. Installa uv, oppure Python 3.12 con il modulo venv, e riprova.
-download-failed = Scaricamento non riuscito. Controlla la connessione di rete e riprova.
+download-failed = Scaricamento non riuscito. Controlla la connessione di rete, poi premi Riprova.
 download-mismatch = Il file scaricato non era quello atteso da CAD Studio ed è stato eliminato. Riprova più tardi.
-disk-full = Spazio su disco insufficiente. Libera spazio e riprova.
+disk-full = Spazio su disco insufficiente. Libera spazio, poi premi Riprova.
 download-not-saved = Impossibile salvare il file scaricato: { $error }
 # Port addition (no upstream key).
 memoria-grafica-insufficiente = Memoria grafica insufficiente per mostrare tutto. Può essere utile chiudere altri programmi che usano la scheda grafica.
@@ -585,3 +585,6 @@ no-slicer-title = Nessuno slicer trovato
 no-slicer-text = Installane uno, per esempio OrcaSlicer o Bambu Studio.
 show-the-file = Mostra il file
 open-store = Apri COSMIC Store
+connection-lost = La connessione a Internet si è interrotta. Controllala, poi premi Riprova.
+download-refused = Il server di scaricamento ha rifiutato un file. Aspetta un po’, poi premi Riprova.
+try-again = Riprova

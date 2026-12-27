@@ -685,6 +685,14 @@ pub fn buttons(state: &EnvState) -> SetupButtons {
     }
 }
 
+/// What the button that installs says: after a failure it is a second try.
+pub fn install_label(state: &EnvState) -> String {
+    match state {
+        EnvState::Failed(_) => fl!("try-again"),
+        _ => fl!("installa"),
+    }
+}
+
 /// Whether the sheet may be dismissed: blocked while an install runs ONLY
 /// (upstream `interactiveDismissDisabled(python.isInstalling)`,
 /// PythonSetupSheet.swift:58 — a check does NOT block dismissal).
@@ -802,7 +810,7 @@ fn python_buttons(state: &EnvState) -> Element<'static, PythonMessage> {
             ))
             .push(push_as(
                 PushRole::Default,
-                fl!("installa"),
+                install_label(state),
                 Some(PythonMessage::Install),
             ))
             .into(),

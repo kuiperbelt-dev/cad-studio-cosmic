@@ -108,6 +108,10 @@ pub enum InstallError {
     DownloadFailed { detail: String },
     /// What arrived does not have the pinned SHA-256; it was deleted.
     DownloadMismatch,
+    /// The network went away while something was downloading.
+    ConnectionLost,
+    /// The download server answered with an error.
+    DownloadRefused,
     /// The download found no room on the disk.
     DiskFull,
     /// The download could not be written; `error` is the OS error text.
@@ -560,7 +564,16 @@ async fn install_run(
                     if !locator::is_executable_file(&own.program()) {
                         advance(events, 0.06, EnvStep::DownloadingInstaller).await;
                         if let Err(error) = own.fetch(events, (0.06, 0.1)).await {
-                            return Err(fail(events, 0.06, error).await);
+                            let named = match &error {
+                                InstallError::DownloadFailed { detail } => {
+                                    let _ = events
+                                        .send(EnvEvent::Log(EnvLog::Text(detail.clone())))
+                                        .await;
+                                    cause(detail)
+                                }
+                                _ => None,
+                            };
+                            return Err(fail(events, 0.06, named.unwrap_or(error)).await);
                         }
                     }
                     fetched = Some(own);
@@ -599,6 +612,59 @@ async fn install_run(
     })
 }
 
+/// The reason a failed program's (or download's) own words give, when they
+/// name one a person can do something about.
+fn cause(output: &str) -> Option<InstallError> {
+    const DISK: [&str; 4] = [
+        "no space left on device",
+        "os error 28",
+        "disk quota exceeded",
+        "os error 122",
+    ];
+    const REFUSED: [&str; 6] = [
+        "http status client error",
+        "http status server error",
+        "http status: 4",
+        "http status: 5",
+        "http error 4",
+        "http error 5",
+    ];
+    const NETWORK: [&str; 21] = [
+        "peer disconnected",
+        "end of file",
+        "the download stopped",
+        "no data for",
+        "error sending request",
+        "client error (connect)",
+        "dns error",
+        "tcp connect error",
+        "connection refused",
+        "connection reset",
+        "connection closed",
+        "connection aborted",
+        "network is unreachable",
+        "no route to host",
+        "timed out",
+        "error decoding response body",
+        "newconnectionerror",
+        "name resolution",
+        "readtimeouterror",
+        "connection broken",
+        "max retries exceeded",
+    ];
+    let output = output.to_lowercase();
+    let has = |signs: &[&str]| signs.iter().any(|sign| output.contains(sign));
+    if has(&DISK) {
+        Some(InstallError::DiskFull)
+    } else if has(&REFUSED) {
+        Some(InstallError::DownloadRefused)
+    } else if has(&NETWORK) {
+        Some(InstallError::ConnectionLost)
+    } else {
+        None
+    }
+}
+
 /// Closes out a failed install (Swift:73-76): the step label flips to the
 /// [`EnvStep::InstallFailed`] with the bar holding the milestone the
 /// install died at (upstream's per-line nudges may have crept it slightly
@@ -611,11 +677,6 @@ async fn fail(events: &mpsc::Sender<EnvEvent>, progress: f64, error: InstallErro
             step: EnvStep::InstallFailed,
         })
         .await;
-    if let InstallError::DownloadFailed { detail } = &error {
-        let _ = events
-            .send(EnvEvent::Log(EnvLog::Text(detail.clone())))
-            .await;
-    }
     let _ = events
         .send(EnvEvent::Log(EnvLog::Failure(error.clone())))
         .await;
@@ -715,8 +776,11 @@ async fn run_step(
         ..
     } = process;
     let mut progress = progress;
+    let mut said = String::new();
     while let Some(line) = lines.recv().await {
         let (Line::Stdout(text) | Line::Stderr(text)) = line;
+        said.push_str(&text);
+        said.push('\n');
         let _ = events.send(EnvEvent::Log(EnvLog::Text(text))).await;
         progress = nudge_progress(progress);
         let _ = events
@@ -733,7 +797,7 @@ async fn run_step(
     {
         Ok(())
     } else {
-        Err(InstallError::CommandFailed { command: name })
+        Err(cause(&said).unwrap_or(InstallError::CommandFailed { command: name }))
     }
 }
 

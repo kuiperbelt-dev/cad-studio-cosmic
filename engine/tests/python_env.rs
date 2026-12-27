@@ -444,3 +444,33 @@ async fn install_rejects_candidates_whose_probe_fails() {
             .any(|e| matches!(e, EnvEvent::Log(EnvLog::FoundPython { .. })))
     );
 }
+
+/// What uv prints decides what the person is told.
+#[tokio::test]
+async fn a_failed_download_names_its_reason() {
+    let cases = [
+        (
+            "error: Failed to fetch: `https://example.invalid/a.whl`\n  Caused by: client error (Connect)\n  Caused by: tcp connect error\n  Caused by: Connection refused (os error 111)",
+            InstallError::ConnectionLost,
+        ),
+        (
+            "error: Failed to fetch\n  Caused by: HTTP status client error (403 Forbidden) for url (https://example.invalid/a.whl)",
+            InstallError::DownloadRefused,
+        ),
+        (
+            "error: Failed to extract archive\n  Caused by: No space left on device (os error 28)",
+            InstallError::DiskFull,
+        ),
+    ];
+    for (said, expected) in cases {
+        let dir = venv();
+        let (spawn, _) = scripted_spawn(&dir, &format!("cat >&2 <<'END'\n{said}\nEND\nexit 2\n"));
+        let probe: env::Probe = Arc::new(|_, _| Some((0, "uv 0.5".to_string())));
+        let events = drain(env::install(&dir, &spawn, &probe, None)).await;
+        assert_eq!(
+            events.last(),
+            Some(&EnvEvent::Finished(Err(EnvFailure::InstallFailed(expected)))),
+            "{said}"
+        );
+    }
+}

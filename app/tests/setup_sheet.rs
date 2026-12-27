@@ -45,7 +45,7 @@ fn events_reduce_to_sheet_state() {
     ))));
     assert_eq!(
         f.state,
-        EnvState::Failed("The command “uv” failed. Check the log for details.".into())
+        EnvState::Failed("The installation didn’t finish. Show Details says why.".into())
     );
     // CheckFailed localizes its catalog label into Failed
     f.apply(&EnvEvent::Finished(Err(EnvFailure::CheckFailed)));
@@ -187,4 +187,19 @@ fn python_sheet_view_builds_in_every_button_shape() {
         sheet.shows_log = true;
         let _ = app::sheets::view_python_setup(&sheet);
     }
+}
+
+#[test]
+fn a_lost_connection_is_said_in_plain_words_with_the_button_to_press() {
+    app::localize::select("en");
+    let mut sheet = SetupSheetState::new();
+    sheet.apply(&EnvEvent::Finished(Err(EnvFailure::InstallFailed(
+        InstallError::ConnectionLost,
+    ))));
+    assert_eq!(
+        sheet.state,
+        EnvState::Failed("The internet connection was lost. Check it, then press Try Again.".into())
+    );
+    assert_eq!(app::sheets::install_label(&sheet.state), "Try Again");
+    assert_eq!(app::sheets::install_label(&EnvState::Missing), "Install");
 }

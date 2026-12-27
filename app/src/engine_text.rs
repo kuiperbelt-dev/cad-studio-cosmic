@@ -44,6 +44,8 @@ pub fn install_error(error: &InstallError) -> String {
         }
         InstallError::DownloadFailed { .. } => fl!("download-failed"),
         InstallError::DownloadMismatch => fl!("download-mismatch"),
+        InstallError::ConnectionLost => fl!("connection-lost"),
+        InstallError::DownloadRefused => fl!("download-refused"),
         InstallError::DiskFull => fl!("disk-full"),
         InstallError::SaveFailed { error } => fl!("download-not-saved", error = error.as_str()),
         InstallError::SpawnFailed { command, error } => format!("{command}: {error}"),
@@ -191,7 +193,7 @@ mod tests {
             install_error(&InstallError::CommandFailed {
                 command: "uv".into()
             }),
-            "The command “uv” failed. Check the log for details."
+            "The installation didn’t finish. Show Details says why."
         );
         assert_eq!(env_failure(&EnvFailure::Missing), "");
         assert_eq!(
