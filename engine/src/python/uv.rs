@@ -104,11 +104,16 @@ impl OwnUv {
         let _ = fs::remove_dir_all(self.home.join("cache"));
     }
 
-    /// Removes what this uv downloaded, so a reinstall starts clean. The
-    /// program stays: its sum was checked.
+    /// Removes what was downloaded, the program too: a reinstall starts
+    /// clean.
     pub fn clear_downloads(&self) {
         self.clear_cache();
         let _ = fs::remove_dir_all(self.home.join("python"));
+        for entry in fs::read_dir(&self.home).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with("bin-") {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
     }
 
     /// Downloads, checks and unpacks the program. A failure leaves no partial
@@ -199,6 +204,7 @@ impl OwnUv {
         let written = (|| {
             io::copy(&mut entry, &mut fs::File::create(&part)?)?;
             fs::set_permissions(&part, fs::Permissions::from_mode(0o755))?;
+            fs::File::open(&part)?.sync_all()?;
             fs::rename(&part, &program)
         })();
         if let Err(error) = written {

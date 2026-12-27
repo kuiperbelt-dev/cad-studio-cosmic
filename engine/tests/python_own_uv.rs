@@ -381,7 +381,8 @@ async fn reinstall_drops_what_was_downloaded_and_earlier_programs() {
     .await;
     assert!(ready(&events), "{events:?}");
     assert!(!stale.exists());
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    // the program is fetched again: one left cut short could not recover
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
 }
 
 #[test]
