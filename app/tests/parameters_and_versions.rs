@@ -93,7 +93,7 @@ fn shell_env_vec() -> Vec<(String, String)> {
 
 /// Drain the check driver's events into the sheet state, bounded.
 async fn run_check(venv: &Path) -> SetupSheetState {
-    let spawn: env::Spawn = Arc::new(|argv: &[String], cwd: &Path| {
+    let spawn: env::Spawn = Arc::new(|argv: &[String], cwd: &Path, _: &[(String, String)]| {
         engine::processes::spawn_streaming(argv, cwd, &shell_env_vec())
     });
     let mut sheet = SetupSheetState::new();

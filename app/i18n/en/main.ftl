@@ -91,7 +91,7 @@ copia = Copy
 crea = Create
 crea-animazione = Create animation
 crea-nuovo-progetto = Create New Project…
-creazione-dell-ambiente-virtuale-con-uv = Creating the virtual environment with uv…
+scaricamento-del-programma-di-installazione = Downloading the Python installer…
 creazione-dell-ambiente-virtuale = Creating the virtual environment…
 descrivi-l-oggetto-o-la-modifica = Describe the object or the change…
 descrivi-un-oggetto = Describe an object
@@ -251,7 +251,7 @@ pronto = Ready
 python = Python
 reinstalla = Reinstall…
 resina-sla-dlp-msla = Resin (SLA, DLP, MSLA)
-ricerca-di-python-3-10-3-13 = Looking for Python 3.10–3.13…
+ricerca-di-python = Looking for Python…
 riduci = Zoom Out
 riduci-2 = Zoom Out ({ $keys })
 rilegge-il-modello = Reviewing the model
@@ -422,6 +422,10 @@ acp-permission-more =
     }
 # Port addition (no upstream key).
 python-not-found = Neither uv nor Python 3.10–3.13 was found. Install uv, or Python 3.12 with the venv module, and try again.
+download-failed = The download failed. Check your network connection and try again.
+download-mismatch = The downloaded file didn’t match what CAD Studio expected, so it was deleted. Try again later.
+disk-full = There isn’t enough free space on the disk. Free some space and try again.
+download-not-saved = The download couldn’t be saved: { $error }
 # Port addition (no upstream key).
 memoria-grafica-insufficiente = Not enough graphics memory to show everything. Closing other programs that use the graphics card can help.
 # Port addition (no upstream key).

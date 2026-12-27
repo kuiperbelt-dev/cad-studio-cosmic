@@ -32,6 +32,7 @@ use engine::project::store;
 use engine::python::env::{
     EnvEvent, EnvHandle, EnvState, check, command_probe, reinstall, streaming_spawn, venv_dir,
 };
+use engine::python::uv::OwnUv;
 use engine::slicer_apps::{self, SlicerApp};
 
 use crate::fl;
@@ -1078,6 +1079,7 @@ impl CadStudio {
                         &venv_dir(),
                         &streaming_spawn(),
                         &command_probe(),
+                        OwnUv::pinned().as_ref(),
                     ));
                 }
             }

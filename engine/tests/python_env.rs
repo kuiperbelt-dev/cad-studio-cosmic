@@ -159,12 +159,16 @@ fn scripted_spawn(dir: &Path, body: &str) -> (env::Spawn, Arc<Mutex<Vec<Vec<Stri
     let seen2 = Arc::clone(&seen);
     let script = script.to_path_buf();
     (
-        Arc::new(move |argv: &[String], cwd: &Path| {
-            seen2.lock().unwrap().push(argv.to_vec());
-            let mut full = vec!["/bin/sh".to_string(), script.to_string_lossy().into_owned()];
-            full.extend(argv.iter().cloned());
-            engine::processes::spawn_streaming(&full, cwd, &shell_env_vec())
-        }),
+        Arc::new(
+            move |argv: &[String], cwd: &Path, extra: &[(String, String)]| {
+                seen2.lock().unwrap().push(argv.to_vec());
+                let mut full = vec!["/bin/sh".to_string(), script.to_string_lossy().into_owned()];
+                full.extend(argv.iter().cloned());
+                let mut env = shell_env_vec();
+                env.extend(extra.iter().cloned());
+                engine::processes::spawn_streaming(&full, cwd, &env)
+            },
+        ),
         seen,
     )
 }
@@ -228,7 +232,7 @@ async fn check_success_sets_shared_versions() {
     make_executable(&bin);
     let (_spawn, seen) = scripted_spawn(&dir, "exit 0\n");
     // check must run the interpreter itself: point spawn at the real bin
-    let spawn: env::Spawn = Arc::new(move |argv, cwd| {
+    let spawn: env::Spawn = Arc::new(move |argv, cwd, _| {
         seen.lock().unwrap().push(argv.to_vec());
         engine::processes::spawn_streaming(argv, cwd, &shell_env_vec())
     });
@@ -252,7 +256,7 @@ async fn check_failing_verification_reports_check_failed() {
     .unwrap();
     make_executable(&bin);
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let spawn: env::Spawn = Arc::new(move |argv, cwd| {
+    let spawn: env::Spawn = Arc::new(move |argv, cwd, _| {
         seen.lock().unwrap().push(argv.to_vec());
         engine::processes::spawn_streaming(argv, cwd, &shell_env_vec())
     });
@@ -303,8 +307,9 @@ async fn check_reports_a_build123d_that_is_too_new() {
     )
     .unwrap();
     make_executable(&bin);
-    let spawn: env::Spawn =
-        Arc::new(move |argv, cwd| engine::processes::spawn_streaming(argv, cwd, &shell_env_vec()));
+    let spawn: env::Spawn = Arc::new(move |argv, cwd, _| {
+        engine::processes::spawn_streaming(argv, cwd, &shell_env_vec())
+    });
     set_shared_versions(Some("stale versions line".into()));
     let events = drain(env::check(&dir, &spawn)).await;
     assert_eq!(
@@ -337,7 +342,7 @@ async fn install_uv_path_reaches_verified_ready() {
     // force the uv branch: probe finds uv
     let probe: env::Probe =
         Arc::new(|program, _| (program.file_name().unwrap() == "uv").then(|| (0, "uv 0.5".into())));
-    let events = drain(env::install(&dir, &spawn, &probe)).await;
+    let events = drain(env::install(&dir, &spawn, &probe, None)).await;
     assert!(matches!(events.last(), Some(EnvEvent::Finished(Ok(_)))));
     let milestones: Vec<(f64, EnvStep)> = events
         .iter()
@@ -366,7 +371,7 @@ async fn install_failing_step_reports_command_name() {
     let dir = venv();
     let (spawn, _) = scripted_spawn(&dir, "echo oops >&2\nexit 1\n");
     let probe: env::Probe = Arc::new(|_, _| Some((0, "uv 0.5".to_string())));
-    let events = drain(env::install(&dir, &spawn, &probe)).await;
+    let events = drain(env::install(&dir, &spawn, &probe, None)).await;
     match events.last() {
         Some(EnvEvent::Finished(Err(EnvFailure::InstallFailed(error)))) => {
             assert_eq!(
@@ -401,7 +406,7 @@ async fn install_without_uv_or_python_reports_python_not_found() {
     let dir = venv();
     let (spawn, _) = scripted_spawn(&dir, "exit 0\n");
     let probe: env::Probe = Arc::new(|_, _| None); // uv absent, every python absent
-    let events = drain(env::install(&dir, &spawn, &probe)).await;
+    let events = drain(env::install(&dir, &spawn, &probe, None)).await;
     match events.last() {
         Some(EnvEvent::Finished(Err(EnvFailure::InstallFailed(error)))) => {
             assert_eq!(error, &InstallError::PythonNotFound)
@@ -426,7 +431,7 @@ async fn install_rejects_candidates_whose_probe_fails() {
     // every probe answers, but never with exit 0: uv is rejected and so is
     // any located python — acceptance is exit 0 AND parses AND 3.10–3.13
     let probe: env::Probe = Arc::new(|_, _| Some((1, "Python 3.12.4".to_string())));
-    let events = drain(env::install(&dir, &spawn, &probe)).await;
+    let events = drain(env::install(&dir, &spawn, &probe, None)).await;
     match events.last() {
         Some(EnvEvent::Finished(Err(EnvFailure::InstallFailed(error)))) => {
             assert_eq!(error, &InstallError::PythonNotFound)

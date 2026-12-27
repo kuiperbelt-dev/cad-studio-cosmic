@@ -25,6 +25,9 @@ zip.workspace = true
 crc32fast.workspace = true
 # spawned children get default signal dispositions (processes::spawn_streaming)
 libc.workspace = true
+# 3.5 uses ring; 3.6 brings aws-lc, a slow C build
+ureq = { version = "~3.5", default-features = false, features = ["rustls"] }
+sha2 = "0.11"
 
 [dev-dependencies]
 tempfile = "3"

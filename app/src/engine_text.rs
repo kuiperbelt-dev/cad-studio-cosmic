@@ -14,8 +14,9 @@ use crate::fl;
 /// The catalog key of a progress step (PythonEnvironment.swift:68-97).
 pub fn env_step_key(step: EnvStep) -> &'static str {
     match step {
-        EnvStep::SearchingPython => "ricerca-di-python-3-10-3-13",
-        EnvStep::CreatingVenvWithUv => "creazione-dell-ambiente-virtuale-con-uv",
+        EnvStep::SearchingPython => "ricerca-di-python",
+        EnvStep::DownloadingInstaller => "scaricamento-del-programma-di-installazione",
+        EnvStep::CreatingVenvWithUv => "creazione-dell-ambiente-virtuale",
         EnvStep::CreatingVenv => "creazione-dell-ambiente-virtuale",
         EnvStep::UpgradingPip => "aggiornamento-di-pip",
         EnvStep::InstallingPackages => "installazione-di-build123d-matplotlib-e-numpy",
@@ -41,6 +42,10 @@ pub fn install_error(error: &InstallError) -> String {
         InstallError::VerificationFailed => {
             fl!("build123d-e-matplotlib-non-si-importano-correttamente-nell-ambiente-creato")
         }
+        InstallError::DownloadFailed { .. } => fl!("download-failed"),
+        InstallError::DownloadMismatch => fl!("download-mismatch"),
+        InstallError::DiskFull => fl!("disk-full"),
+        InstallError::SaveFailed { error } => fl!("download-not-saved", error = error.as_str()),
         InstallError::SpawnFailed { command, error } => format!("{command}: {error}"),
     }
 }

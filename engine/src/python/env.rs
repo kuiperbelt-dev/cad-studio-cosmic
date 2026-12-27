@@ -34,6 +34,7 @@ use tokio::sync::mpsc;
 use crate::agent::locator::{self, shell_env};
 use crate::host::{self, HostCommand};
 use crate::processes::{Line, RunningProcess, spawn_streaming};
+use crate::python::uv::OwnUv;
 
 /// The packages every venv install gets, upstream order
 /// (PythonEnvironment.swift:16).
@@ -71,6 +72,9 @@ enum_with_all! {
 pub enum EnvStep {
     /// `ricerca-di-python-3-10-3-13`
     SearchingPython,
+    /// `scaricamento-del-programma-di-installazione`: fetching the app's
+    /// own uv.
+    DownloadingInstaller,
     /// `creazione-dell-ambiente-virtuale-con-uv`
     CreatingVenvWithUv,
     /// `creazione-dell-ambiente-virtuale`
@@ -100,6 +104,14 @@ pub enum InstallError {
     /// `build123d-e-matplotlib-non-si-importano-correttamente-…`
     /// (verificationFailed).
     VerificationFailed,
+    /// The app's own uv could not be downloaded; `detail` goes to the log.
+    DownloadFailed { detail: String },
+    /// What arrived does not have the pinned SHA-256; it was deleted.
+    DownloadMismatch,
+    /// The download found no room on the disk.
+    DiskFull,
+    /// The download could not be written; `error` is the OS error text.
+    SaveFailed { error: String },
     /// The step's program could not be spawned; `error` is the OS error
     /// text, shown verbatim like upstream's `localizedDescription`.
     SpawnFailed { command: String, error: String },
@@ -145,6 +157,8 @@ pub struct InstallStep {
     pub progress: f64,
     pub step: EnvStep,
     pub argv: Vec<String>,
+    /// Variables set for this step over the shell environment.
+    pub env: Vec<(String, String)>,
 }
 
 /// Driver events: `install` streams log lines and progress (a failed
@@ -208,6 +222,7 @@ pub fn uv_install_plan(uv: &Path, dir: &Path) -> Vec<InstallStep> {
         InstallStep {
             progress: 0.1,
             step: EnvStep::CreatingVenvWithUv,
+            env: Vec::new(),
             argv: vec![
                 uv.clone(),
                 "venv".into(),
@@ -219,6 +234,7 @@ pub fn uv_install_plan(uv: &Path, dir: &Path) -> Vec<InstallStep> {
         InstallStep {
             progress: 0.25,
             step: EnvStep::InstallingPackages,
+            env: Vec::new(),
             argv: install_argv(
                 &uv,
                 &[
@@ -241,6 +257,7 @@ pub fn venv_install_plan(python: &Path, dir: &Path) -> Vec<InstallStep> {
         InstallStep {
             progress: 0.1,
             step: EnvStep::CreatingVenv,
+            env: Vec::new(),
             argv: vec![
                 python.clone(),
                 "-m".into(),
@@ -251,6 +268,7 @@ pub fn venv_install_plan(python: &Path, dir: &Path) -> Vec<InstallStep> {
         InstallStep {
             progress: 0.2,
             step: EnvStep::UpgradingPip,
+            env: Vec::new(),
             argv: vec![
                 interpreter.clone(),
                 "-m".into(),
@@ -263,6 +281,7 @@ pub fn venv_install_plan(python: &Path, dir: &Path) -> Vec<InstallStep> {
         InstallStep {
             progress: 0.25,
             step: EnvStep::InstallingPackages,
+            env: Vec::new(),
             argv: install_argv(&interpreter, &["-m", "pip", "install"]),
         },
     ]
@@ -358,13 +377,16 @@ pub fn versions_display() -> String {
 }
 
 /// Spawn seam for the streamed install steps and `check`'s verification.
-pub type Spawn = Arc<dyn Fn(&[String], &Path) -> io::Result<RunningProcess> + Send + Sync>;
+pub type Spawn =
+    Arc<dyn Fn(&[String], &Path, &[(String, String)]) -> io::Result<RunningProcess> + Send + Sync>;
 
 /// The production spawn: `processes::spawn_streaming` under the
-/// login-shell environment agents run with.
+/// login-shell environment agents run with, plus the step's own variables.
 pub fn streaming_spawn() -> Spawn {
-    Arc::new(|argv: &[String], cwd: &Path| {
-        let env: Vec<(String, String)> = shell_env().into_iter().collect();
+    Arc::new(|argv: &[String], cwd: &Path, extra: &[(String, String)]| {
+        let mut env = shell_env();
+        env.extend(extra.iter().cloned());
+        let env: Vec<(String, String)> = env.into_iter().collect();
         spawn_streaming(argv, cwd, &env)
     })
 }
@@ -426,24 +448,29 @@ pub fn check(dir: &Path, spawn: &Spawn) -> EnvHandle {
 /// `isInstalling` re-entry guard lives with the app's state, which owns
 /// [`EnvState`]; each call here drives one install to a terminal event —
 /// a failing one closing with the `Installation failed` label and the
-/// error line in the log before [`EnvEvent::Finished`].
-pub fn install(dir: &Path, spawn: &Spawn, probe: &Probe) -> EnvHandle {
+/// error line in the log before [`EnvEvent::Finished`]. `own` is the uv the
+/// app fetches when the machine has neither uv nor a usable Python.
+pub fn install(dir: &Path, spawn: &Spawn, probe: &Probe, own: Option<&OwnUv>) -> EnvHandle {
     let (events, handle) = channel();
     let dir = dir.to_path_buf();
     let spawn = Arc::clone(spawn);
     let probe = Arc::clone(probe);
+    let own = own.cloned();
     tokio::spawn(async move {
-        let outcome = install_run(&dir, &spawn, &probe, &events).await;
+        let outcome = install_run(&dir, &spawn, &probe, own.as_ref(), &events).await;
         let _ = events.send(EnvEvent::Finished(outcome)).await;
     });
     handle
 }
 
-/// Removes `dir` ignoring errors, then installs
-/// (PythonEnvironment.reinstall:49-52).
-pub fn reinstall(dir: &Path, spawn: &Spawn, probe: &Probe) -> EnvHandle {
+/// Removes `dir` and what the app's own uv downloaded, ignoring errors,
+/// then installs (PythonEnvironment.reinstall:49-52).
+pub fn reinstall(dir: &Path, spawn: &Spawn, probe: &Probe, own: Option<&OwnUv>) -> EnvHandle {
     let _ = fs::remove_dir_all(dir);
-    install(dir, spawn, probe)
+    if let Some(own) = own {
+        own.clear_downloads();
+    }
+    install(dir, spawn, probe, own)
 }
 
 fn channel() -> (mpsc::Sender<EnvEvent>, EnvHandle) {
@@ -510,12 +537,14 @@ async fn install_run(
     dir: &Path,
     spawn: &Spawn,
     probe: &Probe,
+    own: Option<&OwnUv>,
     events: &mpsc::Sender<EnvEvent>,
 ) -> Result<EnvReady, EnvFailure> {
     let env = shell_env();
     if let Some(parent) = dir.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         let _ = fs::create_dir_all(parent);
     }
+    let mut fetched = None;
     let steps = match locate_uv(&env, probe) {
         Some(uv) => uv_install_plan(&uv, dir),
         None => {
@@ -525,7 +554,21 @@ async fn install_run(
             match locate_python(&env, probe, events).await {
                 Some(python) => venv_install_plan(&python, dir),
                 None => {
-                    return Err(fail(events, 0.05, InstallError::PythonNotFound).await);
+                    let Some(own) = own else {
+                        return Err(fail(events, 0.05, InstallError::PythonNotFound).await);
+                    };
+                    if !locator::is_executable_file(&own.program()) {
+                        advance(events, 0.06, EnvStep::DownloadingInstaller).await;
+                        if let Err(error) = own.fetch(events, (0.06, 0.1)).await {
+                            return Err(fail(events, 0.06, error).await);
+                        }
+                    }
+                    fetched = Some(own);
+                    let mut steps = uv_install_plan(&own.program(), dir);
+                    for step in &mut steps {
+                        step.env = own.env();
+                    }
+                    steps
                 }
             }
         }
@@ -533,9 +576,7 @@ async fn install_run(
     let cwd = work_dir(dir).to_path_buf();
     for step in &steps {
         advance(events, step.progress, step.step).await;
-        if let Err(failure) =
-            run_step(&step.argv, &cwd, spawn, events, step.progress, step.step).await
-        {
+        if let Err(failure) = run_step(step, &cwd, spawn, events).await {
             return Err(fail(events, step.progress, failure).await);
         }
     }
@@ -549,6 +590,9 @@ async fn install_run(
     };
     advance(events, 1.0, EnvStep::Installed).await;
     set_shared_versions(Some(versions.clone()));
+    if let Some(own) = fetched {
+        own.clear_cache();
+    }
     Ok(EnvReady {
         build123d_version,
         versions,
@@ -567,6 +611,11 @@ async fn fail(events: &mpsc::Sender<EnvEvent>, progress: f64, error: InstallErro
             step: EnvStep::InstallFailed,
         })
         .await;
+    if let InstallError::DownloadFailed { detail } = &error {
+        let _ = events
+            .send(EnvEvent::Log(EnvLog::Text(detail.clone())))
+            .await;
+    }
     let _ = events
         .send(EnvEvent::Log(EnvLog::Failure(error.clone())))
         .await;
@@ -611,6 +660,15 @@ async fn locate_python(
         if !is_supported_python(major, minor) {
             continue;
         }
+        // Debian and Ubuntu ship python3 without what `-m venv` needs
+        let venv_works = probe(
+            &candidate,
+            &["-c".to_string(), "import ensurepip".to_string()],
+        )
+        .is_some_and(|(code, _)| code == 0);
+        if !venv_works {
+            continue;
+        }
         let _ = events
             .send(EnvEvent::Log(EnvLog::FoundPython {
                 version: output.trim().to_string(),
@@ -628,13 +686,17 @@ async fn locate_python(
 /// path component. The nudge accumulator is step-local — the preceding
 /// advance set the milestone, and the next step's advance resets it.
 async fn run_step(
-    argv: &[String],
+    step: &InstallStep,
     cwd: &Path,
     spawn: &Spawn,
     events: &mpsc::Sender<EnvEvent>,
-    progress: f64,
-    step: EnvStep,
 ) -> Result<(), InstallError> {
+    let InstallStep {
+        progress,
+        step,
+        ref argv,
+        ref env,
+    } = *step;
     let _ = events
         .send(EnvEvent::Log(EnvLog::Text(format!("$ {}", argv.join(" ")))))
         .await;
@@ -643,7 +705,7 @@ async fn run_step(
         .and_then(|program| Path::new(program).file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let process = spawn(argv, cwd).map_err(|e| InstallError::SpawnFailed {
+    let process = spawn(argv, cwd, env).map_err(|e| InstallError::SpawnFailed {
         command: name.clone(),
         error: e.to_string(),
     })?;
@@ -692,7 +754,7 @@ async fn run_captured_all(
     argv: &[String],
     cwd: &Path,
 ) -> Option<(bool, String, String)> {
-    let process = spawn(argv, cwd).ok()?;
+    let process = spawn(argv, cwd, &[]).ok()?;
     let RunningProcess {
         mut lines,
         exit_status,
