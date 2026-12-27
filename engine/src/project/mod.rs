@@ -14,6 +14,7 @@ pub mod parameters;
 pub mod plates;
 pub mod printer;
 pub mod store;
+pub mod turn_backup;
 pub mod versions;
 
 pub use manifest::{BBox, Drawing, Manifest, PartRef, PlateTitle};

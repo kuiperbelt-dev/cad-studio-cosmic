@@ -180,6 +180,10 @@ pub enum Message {
     QuitConfirmed,
     /// The quit question's Cancel, or Esc on it.
     QuitDismissed,
+    /// The close question's "Stop and close".
+    CloseConfirmed,
+    /// Its "Keep working", or Return or Esc on it.
+    CloseDismissed,
     /// The startup/verify locate finished (`true` = a working executable).
     AgentLocated(bool),
     /// The parent-folder portal answered for the new-project sheet.
@@ -225,6 +229,10 @@ pub struct CadStudio {
     python: sheets::PythonSetup,
     /// The window asking whether to quit while projects are working.
     quit_asked: Option<window::Id>,
+    /// The project window asking whether to close over its running work.
+    close_asked: Option<window::Id>,
+    /// The window that closes as soon as its work has stopped.
+    closing: Option<window::Id>,
     /// The drive harness's probe (only with CAD_STUDIO_DRIVE): the project
     /// window's activity, published after every update.
     drive_probe: Option<Arc<crate::drive::TurnProbe>>,
@@ -285,6 +293,8 @@ impl Application for CadStudio {
             setup,
             python,
             quit_asked: None,
+            close_asked: None,
+            closing: None,
             drive_probe,
         };
 
@@ -421,7 +431,20 @@ impl Application for CadStudio {
                 self.update_key_press(id, key, modifiers, physical)
             }
             Message::ModifiersChanged(id, modifiers) => self.update_modifiers(id, modifiers),
-            Message::CloseWindow(id) => self.close_window(id),
+            Message::CloseWindow(id) => self.ask_or_close(id),
+            Message::CloseConfirmed => match self.close_asked.take() {
+                // stop first: the window goes once the stop has put the
+                // script back
+                Some(id) => {
+                    self.closing = Some(id);
+                    self.update_project(id, project::Message::Command(project::Command::Stop))
+                }
+                None => Task::none(),
+            },
+            Message::CloseDismissed => {
+                self.close_asked = None;
+                Task::none()
+            }
             Message::DragWindow(id) => cosmic::iced::window::drag(id),
             Message::ToggleMaximize(id) => cosmic::iced::window::toggle_maximize(id),
             Message::WindowMenu(id) => cosmic::iced::window::show_system_menu(id),
@@ -510,6 +533,17 @@ impl Application for CadStudio {
         if self.quit_asked.is_some() && self.working() == 0 {
             self.quit_asked = None;
         }
+        if self.close_asked.is_some_and(|id| !self.is_working(id)) {
+            self.close_asked = None;
+        }
+        let stopped = self.closing.filter(|id| !self.is_working(*id));
+        let task = match stopped {
+            Some(id) => {
+                self.closing = None;
+                Task::batch([task, self.close_window(id)])
+            }
+            None => task,
+        };
         if let Some(probe) = &self.drive_probe {
             probe.publish(&self.project_activity());
         }
@@ -912,7 +946,7 @@ impl CadStudio {
         }
         match request {
             project::AppRequest::Command(command) => self.app_command(id, command),
-            project::AppRequest::Close => self.close_window(id),
+            project::AppRequest::Close => self.ask_or_close(id),
             project::AppRequest::Window(op) => match op {
                 project::WindowOp::Drag => cosmic::iced::window::drag(id),
                 project::WindowOp::ToggleMaximize => cosmic::iced::window::toggle_maximize(id),
@@ -954,7 +988,7 @@ impl CadStudio {
             AppCommand::Settings => self.open_settings(settings::Tab::General),
             AppCommand::Shortcuts => self.toggle_shortcuts(),
             AppCommand::About => self.toggle_about(),
-            AppCommand::CloseWindow => self.close_window(id),
+            AppCommand::CloseWindow => self.ask_or_close(id),
             AppCommand::Quit => {
                 if self.working() > 0 {
                     self.ask_to_quit(id)
@@ -1458,6 +1492,9 @@ impl CadStudio {
     /// no enabled button for that role.
     fn sheet_key_message(&self, id: window::Id, role: SheetKey) -> Option<Message> {
         let kind = self.windows.get(&id)?;
+        if self.close_asked == Some(id) {
+            return Some(Message::CloseDismissed);
+        }
         if self.quit_asked == Some(id) {
             return Some(match role {
                 SheetKey::Default => Message::QuitConfirmed,
@@ -1580,7 +1617,10 @@ impl CadStudio {
             }
         }
         // the project under a sheet of its own or the quit question gets none
-        if self.quit_asked == Some(id) || self.project_sheet(id).is_some() {
+        if self.quit_asked == Some(id)
+            || self.close_asked == Some(id)
+            || self.project_sheet(id).is_some()
+        {
             return match app_shortcut(&key, &modifiers, Some(&physical)) {
                 Some(command @ (AppCommand::Quit | AppCommand::CloseWindow)) => {
                     self.app_command(id, command)
@@ -1653,13 +1693,16 @@ impl CadStudio {
         }
         let (window, bridge_task) = ProjectWindow::new(root.clone(), &self.settings);
         let name = window.name.clone();
-        let (id, spawn) = window::open(Self::window_settings(
+        let mut settings = Self::window_settings(
             cosmic::iced::Size::new(project::DEFAULT_SIZE.0, project::DEFAULT_SIZE.1),
             Some(cosmic::iced::Size::new(
                 project::MIN_SIZE.0,
                 project::MIN_SIZE.1,
             )),
-        ));
+        );
+        // the desktop's close comes here as a request, so that it can be asked
+        settings.exit_on_close_request = false;
+        let (id, spawn) = window::open(settings);
         self.windows.insert(id, WindowKind::Project(window));
         // the window inherits the app-level python state (a check that
         // finished before the window opened — upstream's shared singleton)
@@ -1818,6 +1861,19 @@ impl CadStudio {
         Task::batch(ids.into_iter().map(|id| self.close_window(id)))
     }
 
+    fn is_working(&self, id: window::Id) -> bool {
+        matches!(self.windows.get(&id), Some(WindowKind::Project(p)) if p.activity.is_working())
+    }
+
+    /// Close `id`, asking first when that would stop its work.
+    fn ask_or_close(&mut self, id: window::Id) -> Task<Action<Message>> {
+        if !self.is_working(id) {
+            return self.close_window(id);
+        }
+        self.close_asked = Some(id);
+        release_focus()
+    }
+
     fn close_window(&mut self, id: window::Id) -> Task<Action<Message>> {
         self.move_main_off(id);
         window::close(id).map(Action::App)
@@ -1841,6 +1897,9 @@ impl CadStudio {
         if self.quit_asked == Some(id) {
             self.quit_asked = None;
         }
+        if self.close_asked == Some(id) {
+            self.close_asked = None;
+        }
         if self.windows.is_empty() {
             engine::processes::terminate_all();
             leave();
@@ -1858,7 +1917,12 @@ impl CadStudio {
         id: window::Id,
         body: Element<'a, Message>,
     ) -> Element<'a, Message> {
-        let card = if self.quit_asked == Some(id) {
+        let card = if self.close_asked == Some(id) {
+            Some(sheets::view_close(
+                Message::CloseDismissed,
+                Message::CloseConfirmed,
+            ))
+        } else if self.quit_asked == Some(id) {
             Some(sheets::view_quit(
                 self.working(),
                 Message::QuitDismissed,
@@ -2105,6 +2169,9 @@ fn key_events(
         // it last held is released rather than left to stick
         cosmic::iced::Event::Window(cosmic::iced::window::Event::Unfocused) => {
             Some(Message::ModifiersChanged(id, Modifiers::empty()))
+        }
+        cosmic::iced::Event::Window(cosmic::iced::window::Event::CloseRequested) => {
+            Some(Message::CloseWindow(id))
         }
         cosmic::iced::Event::Window(cosmic::iced::window::Event::Opened { .. }) => {
             Some(Message::WindowOpened(id))
@@ -2673,6 +2740,8 @@ mod shell_behavior {
             setup: None,
             python: sheets::PythonSetup::default(),
             quit_asked: None,
+            close_asked: None,
+            closing: None,
             drive_probe: None,
         };
         Fixture { app, welcome, dir }
@@ -3232,6 +3301,28 @@ mod shell_behavior {
         std::os::unix::fs::symlink(f.dir.join("Staffa"), &link).unwrap();
         let _ = f.app.open_project(link);
         assert_eq!(count(&f.app, |k| matches!(k, WindowKind::Project(_))), 1);
+    }
+
+    #[tokio::test]
+    async fn closing_a_working_project_asks_first_and_keeps_it_by_default() {
+        let mut f = fixture();
+        let ids = open_projects_with_motion(&mut f, ["A", "B"]);
+        set_working(&mut f.app, ids[0]);
+
+        let _ = f.app.update(Message::CloseWindow(ids[0]));
+        assert_eq!(f.app.close_asked, Some(ids[0]));
+        // Return is "Keep working", not the stop
+        assert!(matches!(
+            f.app.sheet_key_message(ids[0], SheetKey::Default),
+            Some(Message::CloseDismissed)
+        ));
+        let _ = f.app.app_command(ids[0], AppCommand::CloseWindow);
+        assert_eq!(count(&f.app, |k| matches!(k, WindowKind::Project(_))), 2);
+        key(&mut f.app, ids[0], Named::Escape);
+        assert_eq!(f.app.close_asked, None);
+
+        let _ = f.app.update(Message::CloseWindow(ids[1]));
+        assert_eq!(f.app.close_asked, None, "an idle one just closes");
     }
 
     #[tokio::test]

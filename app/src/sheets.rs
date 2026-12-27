@@ -230,6 +230,21 @@ pub fn view_quit<'a, M: Clone + 'static>(working: usize, cancel: M, quit: M) -> 
     ui::surface::sheet_card(stack, 380.0)
 }
 
+/// The question before closing a project that is still working.
+pub fn view_close<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'a, M> {
+    let actions = Row::new()
+        .spacing(ui::button::ACTION_GAP)
+        .push(Space::new().width(Length::Fill))
+        .push(ui::button::push(fl!("close-stop"), Some(stop)))
+        .push(push_as(PushRole::Default, fl!("close-keep"), Some(keep)));
+    let stack = Column::new()
+        .spacing(14)
+        .push(headline(fl!("close-title")))
+        .push(callout(fl!("close-text")))
+        .push(actions);
+    ui::surface::sheet_card(stack, 380.0)
+}
+
 // ─── first-run setup sheet ─────────────────────────────────────────────────
 
 /// SetupSheet messages.

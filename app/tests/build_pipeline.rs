@@ -617,3 +617,57 @@ async fn a_turn_with_a_script_that_does_not_run_is_not_a_success() {
         }
     }
 }
+
+/// Stop puts model.py back as the message found it, and so does the next
+/// open after a close that cut a turn off.
+#[tokio::test]
+async fn a_stopped_turn_leaves_the_script_unchanged() {
+    app::localize::select("en");
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    let scenario = scenario_dir(&[]);
+    std::fs::write(scenario.join("1.jsonl"), parked_tool_use()).unwrap();
+    std::fs::write(scenario.join("2.jsonl"), parked_tool_use()).unwrap();
+    // SAFETY: agent-fake env holds this suite's ENV_LOCK.
+    unsafe {
+        std::env::set_var("CAD_TEST_CLAUDE", fake_agent());
+        std::env::set_var("CAD_FAKE_SCENARIO", scenario);
+        std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
+    }
+    let script = || std::fs::read_to_string(root.join("model.py")).unwrap();
+    let (bridge, mut messages) =
+        Bridge::with_interpreter(fake_python()).launch(Settings::default(), root.clone());
+    bridge.mark_python_ready_for_test();
+    bridge.enqueue("longer".into(), Vec::new()).unwrap();
+    let edit = |m: &Message| matches!(m, Message::Event(EngineEvent::ToolStarted { .. }));
+    run_until(&mut messages, edit).await;
+    std::fs::write(root.join("model.py"), "wall = 2\nheight = 77\n").unwrap();
+    bridge.cancel();
+    run_until(&mut messages, |m| {
+        matches!(m, Message::Event(EngineEvent::TurnFinished(_)))
+    })
+    .await;
+    assert_eq!(script(), "wall = 2\nheight = 10\n");
+    assert_eq!(
+        bridge.activity().text(),
+        "Stopped. Your part is unchanged."
+    );
+
+    bridge.enqueue("longer".into(), Vec::new()).unwrap();
+    run_until(&mut messages, edit).await;
+    std::fs::write(root.join("model.py"), "wall = 2\nheight = 88\n").unwrap();
+    drop(bridge);
+    while messages.next().await.is_some() {}
+    let (_bridge, _messages) =
+        Bridge::with_interpreter(fake_python()).launch(Settings::default(), root.clone());
+    assert_eq!(script(), "wall = 2\nheight = 10\n");
+    assert_eq!(
+        load_chat(&root).unwrap().last().unwrap().text,
+        "Stopped. Your part is unchanged."
+    );
+    unsafe {
+        std::env::remove_var("CAD_FAKE_SCENARIO");
+        std::env::remove_var("CAD_TEST_CLAUDE");
+        std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
+    }
+}

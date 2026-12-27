@@ -56,6 +56,7 @@ use engine::agent::session::{
 use engine::project::folder;
 use engine::project::manifest::Manifest;
 use engine::project::outputs::missing_files;
+use engine::project::turn_backup;
 use engine::project::parameters::{
     ModelParameter, ParameterError, ordered_parameters, set_parameter as rewrite_parameter,
 };
@@ -127,6 +128,34 @@ fn current_version(root: &Path, versions: &[ProjectVersion]) -> Option<i64> {
 fn unbuilt(root: &Path, versions: &[ProjectVersion]) -> bool {
     let current = current_version(root, versions);
     current.is_some() && versions::has_changes(root, versions, current)
+}
+
+/// Put back what a turn that never ended had changed (the app closed or died
+/// under it) and say so in the chat. `true` when there was such a turn.
+fn undo_unfinished_turn(root: &Path) -> bool {
+    if !roll_back(root) {
+        return false;
+    }
+    let _ = turn_backup::end(root);
+    let mut chat = store::load_chat(root).unwrap_or_default();
+    chat.push(ChatMessage {
+        id: Uuid::new_v4(),
+        role: Role::System,
+        text: fl!("stopped-unchanged"),
+        date: OffsetDateTime::now_utc(),
+        tool: None,
+        detail: None,
+        action: None,
+        attachments: Vec::new(),
+    });
+    let _ = store::save_chat(root, &chat);
+    true
+}
+
+fn roll_back(root: &Path) -> bool {
+    let current = store::load_metadata_or_new(root).current_version;
+    let version = current.map(|number| folder::version_dir(root, number));
+    turn_backup::roll_back(root, version.as_deref()).unwrap_or(false)
 }
 
 /// Start model.py: warm when a live builder answers, cold otherwise. A warm
@@ -431,7 +460,12 @@ impl Bridge {
         let root = root.into();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (msg_tx, msg_rx) = unbounded();
-        let pipeline = Arc::new(Mutex::new(Pipeline::load(&root)));
+        let cut_off = undo_unfinished_turn(&root);
+        let mut loaded = Pipeline::load(&root);
+        if cut_off {
+            loaded.activity = Activity::Failed(fl!("stopped-unchanged"));
+        }
+        let pipeline = Arc::new(Mutex::new(loaded));
         let mut session = Session::new(settings).with_system_template(SYSTEM_TEMPLATE);
         // the per-turn settings re-read (the engine picker flips the runner
         // mid-conversation)
@@ -1188,6 +1222,7 @@ impl Drive {
             images,
         };
         self.script_before = std::fs::read(folder::model_script(&self.root)).ok();
+        let _ = turn_backup::begin(&self.root);
         let handle = session.send(&self.root, &request);
         self.answerer = Some(handle.answerer());
         let engine = handle.engine();
@@ -1289,6 +1324,7 @@ impl Drive {
                         Some(event) => event,
                         None => {
                             self.close_open_turn(&mut transcript);
+                            let _ = turn_backup::end(&self.root);
                             return TurnEnd::Closed;
                         }
                     },
@@ -1300,6 +1336,8 @@ impl Drive {
                         None => {
                             cancel();
                             self.close_open_turn(&mut transcript);
+                            // the record stays: the next open looks again
+                            roll_back(&self.root);
                             return TurnEnd::Shutdown;
                         }
                     },
@@ -1324,6 +1362,11 @@ impl Drive {
                 // activity, outputs and parameters immediately (upstream's
                 // agentDidFinish saves before the UI hears)
                 let _ = store::save_chat(&self.root, &transcript.messages);
+                if matches!(outcome, TurnOutcome::Cancelled) {
+                    roll_back(&self.root);
+                    self.pipeline().parameters = refresh_parameters(&self.root);
+                }
+                let _ = turn_backup::end(&self.root);
                 let record_prompt = if succeeded && self.build_after_turn(&transcript) {
                     None
                 } else if succeeded {

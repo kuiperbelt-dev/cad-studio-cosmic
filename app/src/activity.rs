@@ -157,7 +157,7 @@ pub fn next(signal: Signal<'_>, missing_outputs_empty: bool, engine: AgentKind) 
                 Activity::Failed(fl!("errore-di", agent = agent))
             }
             TurnOutcome::AgentMissing => Activity::Failed(fl!("non-trovato", agent = agent)),
-            TurnOutcome::Cancelled => Activity::Failed(crate::chat::interrupted()),
+            TurnOutcome::Cancelled => Activity::Failed(fl!("stopped-unchanged")),
             // Busy/MissingSession never surface as events (the engine's
             // dance absorbs them); a caller driving raw turns still ends
             // failed rather than stuck working.
@@ -249,7 +249,7 @@ mod tests {
                 true,
                 AgentKind::Claude
             ),
-            Activity::Failed("Stopped".into())
+            Activity::Failed("Stopped. Your part is unchanged.".into())
         );
         assert_eq!(
             next(Signal::Closed, true, AgentKind::Claude),
