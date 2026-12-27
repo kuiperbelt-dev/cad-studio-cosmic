@@ -30,7 +30,7 @@ use engine::agent::locator::{self, AgentKind};
 use engine::agent::session::{EngineEvent, TurnOutcome};
 use engine::project::store;
 use engine::python::env::{
-    EnvEvent, EnvFailure, EnvHandle, EnvState, check, command_probe, reinstall, streaming_spawn, venv_dir,
+    EnvEvent, EnvFailure, EnvHandle, EnvState, check, command_probe, reinstall, streaming_spawn, venv_dir, Probe, Spawn, start_over,
 };
 use engine::python::uv::OwnUv;
 use engine::slicer_apps::{self, SlicerApp};
@@ -1143,7 +1143,7 @@ impl CadStudio {
             // PythonSetupSheet.swift:78) — the production seams drive it
             sheets::PythonMessage::Install => {
                 if !matches!(self.python.state.state, EnvState::Installing) {
-                    return self.start_install();
+                    return self.start_install(reinstall);
                 }
             }
             sheets::PythonMessage::Cancel => self.stop_install(false),
@@ -1160,7 +1160,7 @@ impl CadStudio {
                     if std::mem::take(&mut self.python.restart)
                         && matches!(event, EnvEvent::Finished(Err(EnvFailure::Canceled)))
                     {
-                        return self.start_install();
+                        return self.start_install(reinstall);
                     }
                 }
                 self.sync_python_state();
@@ -1182,10 +1182,14 @@ impl CadStudio {
         Task::none()
     }
 
-    fn start_install(&mut self) -> Task<Action<Message>> {
+    /// `run` is [`reinstall`], or [`start_over`] for Settings' Reinstall.
+    fn start_install(
+        &mut self,
+        run: fn(&Path, &Spawn, &Probe, Option<&OwnUv>) -> EnvHandle,
+    ) -> Task<Action<Message>> {
         self.python.state.begin_installing();
         self.sync_python_state();
-        let handle = reinstall(
+        let handle = run(
             &venv_dir(),
             &streaming_spawn(),
             &command_probe(),
@@ -1508,7 +1512,11 @@ impl CadStudio {
             // one already runs)
             settings::Message::PythonReinstall => {
                 self.python.presented = true;
-                self.update_python_sheet(sheets::PythonMessage::Install)
+                if matches!(self.python.state.state, EnvState::Installing) {
+                    Task::none()
+                } else {
+                    self.start_install(start_over)
+                }
             }
             // the write above (or the window's own fold) is the whole effect
             settings::Message::Tab(_)

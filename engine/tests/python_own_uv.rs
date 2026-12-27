@@ -356,7 +356,34 @@ async fn a_python_that_cannot_make_an_environment_counts_as_none() {
 }
 
 #[tokio::test]
-async fn reinstall_drops_what_was_downloaded_and_earlier_programs() {
+async fn a_second_try_keeps_what_was_already_downloaded() {
+    let _lock = lock();
+    let (url, hits) = serve(wheel(), Serve::All);
+    let machine = Machine::new(url, sum(&wheel()));
+    assert!(ready(&drain(machine.install(&bare())).await));
+    // a try that was cut short leaves its packages in the cache
+    let cached = machine.own.home.join("cache/half-way");
+    std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
+    std::fs::write(&cached, "a package").unwrap();
+    let python = machine.own.home.join("python/interpreter");
+    std::fs::write(&python, "kept").unwrap();
+    std::fs::write(machine.venv().join("half"), "").unwrap();
+
+    let handle = env::reinstall(
+        &machine.venv(),
+        &env::streaming_spawn(),
+        &bare(),
+        Some(&machine.own),
+    );
+    // looked at before the install tidies its cache away
+    assert!(cached.exists(), "the download was thrown away");
+    assert!(!machine.venv().join("half").exists(), "the half-made environment stayed");
+    assert!(ready(&drain(handle).await));
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "the installer came again");
+}
+
+#[tokio::test]
+async fn starting_over_drops_what_was_downloaded_and_earlier_programs() {
     let _lock = lock();
     let (url, hits) = serve(wheel(), Serve::All);
     let machine = Machine::new(url, sum(&wheel()));
@@ -367,7 +394,7 @@ async fn reinstall_drops_what_was_downloaded_and_earlier_programs() {
 
     let stale = machine.own.home.join("python/stale");
     std::fs::write(&stale, "").unwrap();
-    let events = drain(env::reinstall(
+    let events = drain(env::start_over(
         &machine.venv(),
         &env::streaming_spawn(),
         &bare(),

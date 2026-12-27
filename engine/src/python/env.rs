@@ -502,14 +502,20 @@ pub fn install_quiet_after(
     handle
 }
 
-/// Removes `dir` and what the app's own uv downloaded, ignoring errors,
-/// then installs (PythonEnvironment.reinstall:49-52).
+/// Removes `dir`, ignoring errors, then installs. What was downloaded
+/// before is used again: this is the setup sheet's Install and Try Again.
 pub fn reinstall(dir: &Path, spawn: &Spawn, probe: &Probe, own: Option<&OwnUv>) -> EnvHandle {
     let _ = fs::remove_dir_all(dir);
+    install(dir, spawn, probe, own)
+}
+
+/// [`reinstall`] that also discards what the app's own uv downloaded: the
+/// Reinstall in Settings, for when something downloaded is broken.
+pub fn start_over(dir: &Path, spawn: &Spawn, probe: &Probe, own: Option<&OwnUv>) -> EnvHandle {
     if let Some(own) = own {
         own.clear_downloads();
     }
-    install(dir, spawn, probe, own)
+    reinstall(dir, spawn, probe, own)
 }
 
 fn channel() -> (mpsc::Sender<EnvEvent>, EnvHandle) {
