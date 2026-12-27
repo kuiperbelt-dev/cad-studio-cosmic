@@ -179,6 +179,9 @@ pub enum Message {
     WindowClosed(window::Id),
     /// The quit question's Quit, or Return on it.
     QuitConfirmed,
+    /// Make the chosen folder a project, or leave it as it is.
+    AdoptConfirmed,
+    AdoptDismissed,
     /// The quit question's Cancel, or Esc on it.
     QuitDismissed,
     /// The close question's "Stop and close".
@@ -232,6 +235,9 @@ pub struct CadStudio {
     python: sheets::PythonSetup,
     /// The window asking whether to quit while projects are working.
     quit_asked: Option<window::Id>,
+    /// A chosen folder that is no project yet, and the window asking
+    /// whether to make it one.
+    adopt_asked: Option<(window::Id, PathBuf)>,
     /// The project window asking whether to close over its running work.
     close_asked: Option<window::Id>,
     /// The window that closes as soon as its work has stopped.
@@ -296,6 +302,7 @@ impl Application for CadStudio {
             setup,
             python,
             quit_asked: None,
+            adopt_asked: None,
             close_asked: None,
             closing: HashSet::new(),
             drive_probe,
@@ -317,6 +324,7 @@ impl Application for CadStudio {
     fn update(&mut self, message: Message) -> Task<Action<Message>> {
         let sheet_up = |app: &Self| {
             app.modal_sheet_up()
+                || app.adopt_asked.is_some()
                 || app
                     .windows
                     .keys()
@@ -467,6 +475,14 @@ impl Application for CadStudio {
                 ])
             }
             Message::WindowClosed(id) => self.window_closed(id),
+            Message::AdoptConfirmed => match self.adopt_asked.take() {
+                Some((_, root)) => self.open_project(root),
+                None => Task::none(),
+            },
+            Message::AdoptDismissed => {
+                self.adopt_asked = None;
+                Task::none()
+            }
             Message::QuitConfirmed => self.quit(),
             Message::QuitDismissed => {
                 self.quit_asked = None;
@@ -523,7 +539,7 @@ impl Application for CadStudio {
             Message::OpenFolderChosen(result) => match result {
                 Ok(paths) => paths
                     .first()
-                    .map(|path| self.open_project(path.clone()))
+                    .map(|path| self.open_chosen(path.clone()))
                     .unwrap_or_else(Task::none),
                 Err(_cancelled) => Task::none(),
             },
@@ -1567,6 +1583,12 @@ impl CadStudio {
         if self.close_asked == Some(id) {
             return Some(Message::CloseDismissed);
         }
+        if self.adopt_asked.as_ref().is_some_and(|(asking, _)| *asking == id) {
+            return Some(match role {
+                SheetKey::Default => Message::AdoptConfirmed,
+                SheetKey::Cancel => Message::AdoptDismissed,
+            });
+        }
         if self.quit_asked == Some(id) {
             return Some(match role {
                 SheetKey::Default => Message::QuitConfirmed,
@@ -1691,6 +1713,7 @@ impl CadStudio {
         // the project under a sheet of its own or the quit question gets none
         if self.quit_asked == Some(id)
             || self.close_asked == Some(id)
+            || self.adopt_asked.as_ref().is_some_and(|(asking, _)| *asking == id)
             || self.project_sheet(id).is_some()
         {
             return match app_shortcut(&key, &modifiers, Some(&physical)) {
@@ -1740,6 +1763,38 @@ impl CadStudio {
             id,
             project::Message::Viewer(crate::viewer_pane::Message::ModifiersChanged(modifiers)),
         )
+    }
+
+    /// Open the folder picked under Open Project. One that holds no project
+    /// is asked about first: opening it adds files to it and lets the agent
+    /// work there.
+    fn open_chosen(&mut self, root: PathBuf) -> Task<Action<Message>> {
+        if root.join(engine::project::folder::SUPPORT_DIR).is_dir() {
+            return self.open_project(root);
+        }
+        let asks = |kind: &WindowKind| match kind {
+            WindowKind::Project(_) => true,
+            WindowKind::Welcome => self.setup.is_none(),
+            _ => false,
+        };
+        let id = self
+            .core
+            .focused_window()
+            .filter(|id| self.windows.get(id).is_some_and(asks))
+            .or_else(|| self.welcome_window())
+            .or_else(|| self.project_window());
+        let (id, show) = match id {
+            Some(id) => (id, Task::none()),
+            None => {
+                let show = self.show_welcome();
+                match self.welcome_window() {
+                    Some(id) => (id, show),
+                    None => return show,
+                }
+            }
+        };
+        self.adopt_asked = Some((id, root));
+        Task::batch([show, self.bring_forward(id, None), release_focus()])
     }
 
     /// Open (or focus) a project window (upstream `openWindow(value:)`):
@@ -1988,6 +2043,9 @@ impl CadStudio {
         if self.close_asked == Some(id) {
             self.close_asked = None;
         }
+        if self.adopt_asked.as_ref().is_some_and(|(asking, _)| *asking == id) {
+            self.adopt_asked = None;
+        }
         if self.windows.is_empty() {
             engine::processes::terminate_all();
             leave();
@@ -2009,6 +2067,18 @@ impl CadStudio {
             Some(sheets::view_close(
                 Message::CloseDismissed,
                 Message::CloseConfirmed,
+            ))
+        } else if let Some((_, root)) =
+            self.adopt_asked.as_ref().filter(|(asking, _)| *asking == id)
+        {
+            let name = root
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| root.display().to_string());
+            Some(sheets::view_adopt(
+                name,
+                Message::AdoptDismissed,
+                Message::AdoptConfirmed,
             ))
         } else if self.quit_asked == Some(id) {
             Some(sheets::view_quit(
@@ -2846,6 +2916,7 @@ mod shell_behavior {
             setup: None,
             python: sheets::PythonSetup::default(),
             quit_asked: None,
+            adopt_asked: None,
             close_asked: None,
             closing: HashSet::new(),
             drive_probe: None,
@@ -3463,6 +3534,41 @@ mod shell_behavior {
             matches!(found, Message::AgentSwitched(AgentKind::Codex)),
             "{found:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_folder_without_a_project_is_asked_about_and_left_alone() {
+        let mut f = fixture();
+        let downloads = f.dir.join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("thing.stl"), "solid").unwrap();
+        let choose = |app: &mut CadStudio| {
+            let _ = app.update(Message::OpenFolderChosen(Ok(vec![downloads.clone()])));
+        };
+        let projects = |app: &CadStudio| count(app, |k| matches!(k, WindowKind::Project(_)));
+
+        choose(&mut f.app);
+        assert_eq!(projects(&f.app), 0);
+        key(&mut f.app, f.welcome, Named::Escape);
+        assert!(f.app.adopt_asked.is_none());
+        assert!(!downloads.join(".cadstudio").exists());
+        assert!(!downloads.join("output").exists());
+
+        choose(&mut f.app);
+        key(&mut f.app, f.welcome, Named::Enter);
+        assert_eq!(projects(&f.app), 1);
+        assert!(downloads.join(".cadstudio").is_dir());
+    }
+
+    #[tokio::test]
+    async fn a_project_folder_opens_without_a_question() {
+        let mut f = fixture();
+        store::create_project(&f.dir, "A").unwrap();
+        let _ = f
+            .app
+            .update(Message::OpenFolderChosen(Ok(vec![f.dir.join("A")])));
+        assert!(f.app.adopt_asked.is_none());
+        assert!(f.app.project_window().is_some());
     }
 
     #[tokio::test]

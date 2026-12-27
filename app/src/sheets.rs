@@ -262,6 +262,21 @@ pub fn view_close<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'a, M> {
     ui::surface::sheet_card(stack, 380.0)
 }
 
+/// The question before a folder that holds no project becomes one.
+pub fn view_adopt<'a, M: Clone + 'static>(name: String, cancel: M, create: M) -> Element<'a, M> {
+    let actions = Row::new()
+        .spacing(ui::button::ACTION_GAP)
+        .push(Space::new().width(Length::Fill))
+        .push(ui::button::push(fl!("annulla"), Some(cancel)))
+        .push(push_as(PushRole::Default, fl!("adopt-create"), Some(create)));
+    let stack = Column::new()
+        .spacing(14)
+        .push(headline(fl!("adopt-title")))
+        .push(callout(fl!("adopt-text", name = name)))
+        .push(actions);
+    ui::surface::sheet_card(stack, 380.0)
+}
+
 // ─── first-run setup sheet ─────────────────────────────────────────────────
 
 /// SetupSheet messages.

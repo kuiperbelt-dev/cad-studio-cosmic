@@ -115,6 +115,9 @@ move a slider, and Claude Code runs the hooks and MCP servers that a project fol
 A project is a folder. The welcome window creates one or opens one, and lists recent projects. Right-click a
 recent project to open it, show it in Files or remove it from the list.
 
+Opening a folder that holds no project asks first. A project adds `.cadstudio/` and `output/` to the folder, and
+the agent works in it.
+
 ![The welcome window: Create New Project, Open Existing Project and three recent projects](images/welcome.png)
 
 Each project has its own window. To open another, start CAD Studio again and choose it in the welcome window.

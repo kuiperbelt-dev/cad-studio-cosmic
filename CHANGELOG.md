@@ -24,6 +24,7 @@
 - Open in Slicer says when no slicer is installed, and leads to COSMIC Store or the file. Programs that only preview 3MF files no longer count as a slicer.
 - Escape while you type leaves the field, and with the version list or the issue list open it closes that. Neither stops the agent any more.
 - A version says what changed and when, such as "Width 23 mm" at 10:41. The current one has a check mark, and Model > Versions opens the list.
+- Opening a folder that is not a CAD Studio project asks before it makes one there.
 
 ## 1.4.1 (2026-12-24)
 
