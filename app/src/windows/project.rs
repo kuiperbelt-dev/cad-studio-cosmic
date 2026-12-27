@@ -274,6 +274,11 @@ pub enum Message {
     SlicerOpened(Vec<Told>),
     /// The project to open has no printer: ask for one.
     AskSlicerPrinter,
+    /// Open in Slicer found none installed.
+    NoSlicer,
+    /// The two ways on from there.
+    OpenStore,
+    ShowModelFile,
     SlicerPrinter(Ask),
     /// Return (`false`) or Escape (`true`) with a sheet up.
     SheetKey(bool),
@@ -815,6 +820,27 @@ impl ProjectWindow {
             Message::ExportChosen(result) => self.export_chosen(result),
             Message::ExportDone(destination) => self.export_done(destination),
             Message::SlicerOpened(told) => self.slicer_opened(told),
+            Message::NoSlicer => {
+                self.slicer_opening = false;
+                self.sheet = Some(Sheet::NoSlicer);
+                Task::none()
+            }
+            Message::OpenStore => {
+                self.sheet = None;
+                let _ = engine::host::HostCommand::new("cosmic-store")
+                    .detached()
+                    .into_std()
+                    .status();
+                Task::none()
+            }
+            Message::ShowModelFile => {
+                self.sheet = None;
+                let file = self.output_dir().join(folder::MODEL_3MF);
+                Task::future(async move {
+                    crate::app::reveal_path(file).await;
+                    Message::Tick
+                })
+            }
             Message::AskSlicerPrinter => {
                 let mut choice = PrinterChoice::default();
                 let task = self.ask(&mut choice, printer_choice::Message::Open);
@@ -1529,6 +1555,19 @@ impl ProjectWindow {
     /// Open `request`, or with `ask` first ask for a printer it lacks.
     fn open_slicer(request: slicer_project::Request, ask: bool) -> Task<Message> {
         Task::future(async move {
+            let mut request = request;
+            let (setting, apps) = (request.slicer.clone(), request.apps.clone());
+            let chosen = tokio::task::spawn_blocking(move || {
+                let apps = apps.unwrap_or_else(engine::slicer_apps::installed);
+                let default = engine::slicer_apps::system_default();
+                engine::slicer_apps::slicer_for(setting.as_deref(), default.as_deref(), &apps)
+                    .map(|app| app.id.clone())
+            })
+            .await;
+            match chosen {
+                Ok(Some(id)) => request.slicer = Some(id),
+                _ => return Message::NoSlicer,
+            }
             if ask {
                 let asked = request.clone();
                 let lacks = tokio::task::spawn_blocking(move || asked.lacks_printer()).await;
@@ -1622,6 +1661,8 @@ impl ProjectWindow {
                 };
                 return self.slicer_printer(answer);
             }
+            Some(Sheet::NoSlicer) if escape => self.sheet = None,
+            Some(Sheet::NoSlicer) => return self.update(Message::OpenStore),
             Some(Sheet::NotBuilt(_)) if escape => self.sheet = None,
             Some(Sheet::NotBuilt(command)) => {
                 let command = *command;

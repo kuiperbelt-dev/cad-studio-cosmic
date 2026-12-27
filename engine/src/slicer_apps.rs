@@ -117,6 +117,44 @@ pub fn stored<'a>(setting: Option<&str>, apps: &'a [SlicerApp]) -> Option<&'a Sl
     apps.iter().find(|app| Some(app.id.as_str()) == setting)
 }
 
+/// Desktop ids of slicers contain one of these; other programs that open 3MF
+/// files (previewers, CAD tools) do not.
+const SLICERS: [&str; 16] = [
+    "orca", "bambu", "prusa", "cura", "slic3r", "superslicer", "anycubic", "creality", "lychee",
+    "chitubox", "qidi", "ideamaker", "elegoo", "flashprint", "luban", "simplify3d",
+];
+
+fn is_slicer(app: &SlicerApp) -> bool {
+    let id = app.id.to_ascii_lowercase();
+    SLICERS.iter().any(|name| id.contains(name))
+}
+
+/// What "Open in Slicer" opens with: the application the settings name, else
+/// the system's default for 3MF files when that is a slicer, else the first
+/// slicer installed. `None` when there is no slicer.
+pub fn slicer_for<'a>(
+    setting: Option<&str>,
+    default: Option<&str>,
+    apps: &'a [SlicerApp],
+) -> Option<&'a SlicerApp> {
+    stored(setting, apps)
+        .or_else(|| stored(default, apps).filter(|app| is_slicer(app)))
+        .or_else(|| apps.iter().find(|app| is_slicer(app)))
+}
+
+/// The desktop id the system opens 3MF files with. Call it off the UI thread.
+pub fn system_default() -> Option<String> {
+    let output = HostCommand::new("xdg-mime")
+        .args(["query", "default", "model/3mf"])
+        .into_std()
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!id.is_empty()).then_some(id)
+}
+
 /// Opens `file` with the application `id`, on the user's machine; the program
 /// keeps running after the app quits.
 pub fn launch_command(id: &str, file: &Path) -> HostCommand {

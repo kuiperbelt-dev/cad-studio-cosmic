@@ -574,3 +574,7 @@ chat-unreadable = The earlier conversation can’t be read. The file was kept.
 needs-claude-account = Needs a Claude account.
 needs-chatgpt-account = Needs a ChatGPT account.
 other-ai-program = Other AI Program…
+no-slicer-title = No slicer found
+no-slicer-text = Install one, such as OrcaSlicer or Bambu Studio.
+show-the-file = Show the File
+open-store = Open COSMIC Store

@@ -574,3 +574,7 @@ chat-unreadable = La conversation précédente est illisible. Le fichier a été
 needs-claude-account = Un compte Claude est nécessaire.
 needs-chatgpt-account = Un compte ChatGPT est nécessaire.
 other-ai-program = Autre programme d’IA…
+no-slicer-title = Aucun trancheur trouvé
+no-slicer-text = Installez-en un, par exemple OrcaSlicer ou Bambu Studio.
+show-the-file = Afficher le fichier
+open-store = Ouvrir COSMIC Store

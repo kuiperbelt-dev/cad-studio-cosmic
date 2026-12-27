@@ -36,6 +36,8 @@ pub enum Sheet {
     SlicerPrinter(PrinterChoice),
     /// Export or Open in Slicer over a part model.py no longer builds to.
     NotBuilt(Command),
+    /// Open in Slicer with no slicer installed.
+    NoSlicer,
 }
 
 /// What the slicer question answers.
@@ -52,7 +54,33 @@ pub fn view<'a>(sheet: &'a Sheet, viewer: &'a ViewerPane) -> Element<'a, Message
         Sheet::Settings => view_settings(viewer),
         Sheet::SlicerPrinter(choice) => view_ask(choice).map(Message::SlicerPrinter),
         Sheet::NotBuilt(command) => view_not_built(*command),
+        Sheet::NoSlicer => view_no_slicer(),
     }
+}
+
+fn view_no_slicer<'a>() -> Element<'a, Message> {
+    let actions = Row::new()
+        .spacing(crate::ui::button::ACTION_GAP)
+        .push(crate::ui::button::push(
+            fl!("chiudi"),
+            Some(Message::SheetKey(true)),
+        ))
+        .push(Space::new().width(Length::Fill))
+        .push(crate::ui::button::push(
+            fl!("show-the-file"),
+            Some(Message::ShowModelFile),
+        ))
+        .push(push_as(
+            PushRole::Default,
+            fl!("open-store"),
+            Some(Message::OpenStore),
+        ));
+    let stack = Column::new()
+        .spacing(14)
+        .push(crate::sheets::headline(fl!("no-slicer-title")))
+        .push(crate::sheets::callout(fl!("no-slicer-text")))
+        .push(actions);
+    crate::ui::surface::sheet_card(stack, 440.0)
 }
 
 fn view_not_built<'a>(command: Command) -> Element<'a, Message> {
