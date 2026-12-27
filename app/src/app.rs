@@ -30,8 +30,8 @@ use engine::agent::locator::{self, AgentKind};
 use engine::agent::session::{EngineEvent, TurnOutcome};
 use engine::project::store;
 use engine::python::env::{
-    EnvEvent, EnvFailure, EnvHandle, EnvState, Probe, Spawn, check, command_probe, reinstall,
-    start_over, streaming_spawn, venv_dir,
+    EnvEvent, EnvFailure, EnvHandle, EnvState, Probe, Spawn, check, choose_venv, command_probe,
+    own_venv_dir, reinstall, start_over, streaming_spawn,
 };
 use engine::python::uv::OwnUv;
 use engine::slicer_apps::{self, SlicerApp};
@@ -309,7 +309,7 @@ impl Application for CadStudio {
         // the startup python check: its terminal folds into the sheet
         // state (a missing/failed venv presents the sheet once first-run
         // setup is done)
-        let python_check = python_events(check(&venv_dir(), &streaming_spawn()));
+        let python_check = python_events(check(&choose_venv(), &streaming_spawn()));
         let drive = drive.map(Action::App);
         (app, Task::batch([locate, sigterm, python_check, drive]))
     }
@@ -1158,6 +1158,10 @@ impl CadStudio {
                 self.python.state.apply(&event);
                 if terminal {
                     self.python.cancel = None;
+                    // an install leaves another environment to count
+                    if !from_check {
+                        choose_venv();
+                    }
                     if std::mem::take(&mut self.python.restart)
                         && matches!(event, EnvEvent::Finished(Err(EnvFailure::Canceled)))
                     {
@@ -1191,7 +1195,7 @@ impl CadStudio {
         self.python.state.begin_installing();
         self.sync_python_state();
         let handle = run(
-            &venv_dir(),
+            &own_venv_dir(),
             &streaming_spawn(),
             &command_probe(),
             OwnUv::pinned().as_ref(),
@@ -1505,7 +1509,7 @@ impl CadStudio {
             // (PythonEnvironment.swift:38,45 — every check presents).
             settings::Message::PythonCheck => {
                 self.python.state.begin_checking();
-                python_events(check(&venv_dir(), &streaming_spawn()))
+                python_events(check(&choose_venv(), &streaming_spawn()))
             }
             // Reinstalla…: the sheet over the project windows + the
             // reinstall kick (SettingsView.swift:201-204 — upstream sets

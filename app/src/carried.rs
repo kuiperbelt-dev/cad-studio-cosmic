@@ -13,7 +13,7 @@ use cosmic::Application;
 use crate::app::CadStudio;
 
 /// The ID up to version 1.4.1.
-pub const BEFORE: &str = "net.brownhouse.CadStudio";
+pub const BEFORE: &str = engine::python::env::ID_BEFORE;
 
 /// Call before anything reads the settings or the recents.
 pub fn take_over() {
@@ -48,7 +48,7 @@ fn folders(
         folders.push((cosmic.join(BEFORE), cosmic.join(CadStudio::APP_ID)));
     }
     // A Flatpak's own folders are below its ID. The settings are read from
-    // there; the Python environment holds its own paths and is set up again.
+    // there; the Python environment is used where it lies (`env::venv_dir`).
     if let (true, Some(home), Some(config)) = (flatpak, home, config) {
         let old = home.join(".var/app").join(BEFORE).join("config");
         folders.push((old.join("cad-studio"), config.join("cad-studio")));

@@ -592,3 +592,65 @@ async fn a_uv_that_may_not_download_python_is_said_so() {
         ))))
     );
 }
+
+/// A made-up environment under `root`; `whole` leaves it usable.
+fn environment(root: &Path, name: &str, state: &str) -> PathBuf {
+    let dir = root.join(name).join("venv");
+    if state != "absent" {
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin/python"), "#!/bin/sh\n").unwrap();
+        make_executable(&dir.join("bin/python"));
+    }
+    if state == "half" {
+        std::fs::write(dir.with_extension("installing"), "").unwrap();
+    }
+    dir
+}
+
+#[test]
+fn the_own_environment_counts_first_then_a_whole_earlier_one() {
+    // own, earlier, the one that counts
+    let cases = [
+        ("whole", "whole", "own"),
+        ("whole", "absent", "own"),
+        ("absent", "whole", "earlier"),
+        ("half", "whole", "earlier"),
+        ("absent", "half", "own"),
+        ("absent", "absent", "own"),
+        ("half", "half", "own"),
+    ];
+    for (own_state, earlier_state, expected) in cases {
+        let root = venv();
+        let own = environment(&root, "own", own_state);
+        let earlier = environment(&root, "earlier", earlier_state);
+        let picked = env::pick_venv(own.clone(), Some(earlier.clone()), env::is_whole);
+        let want = if expected == "own" { own } else { earlier };
+        assert_eq!(picked, want, "{own_state}, {earlier_state}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn outside_a_flatpak_there_is_no_earlier_environment() {
+    let root = venv();
+    let own = environment(&root, "own", "absent");
+    assert_eq!(env::pick_venv(own.clone(), None, env::is_whole), own);
+}
+
+#[test]
+fn the_earlier_environment_is_the_one_of_the_old_flatpak() {
+    let vars = |flatpak: bool| {
+        move |name: &str| match name {
+            "HOME" => Some("/home/made-up".into()),
+            "FLATPAK_ID" if flatpak => Some("dev.kuiperbelt.CadStudio".into()),
+            _ => None,
+        }
+    };
+    assert_eq!(
+        env::earlier_venv_dir(vars(true)),
+        Some(PathBuf::from(
+            "/home/made-up/.var/app/net.brownhouse.CadStudio/data/cad-studio/venv"
+        ))
+    );
+    assert_eq!(env::earlier_venv_dir(vars(false)), None);
+}

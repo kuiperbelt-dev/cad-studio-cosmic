@@ -23,6 +23,7 @@
 //!   `check`'s verification keeps going through the seam.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -218,14 +219,66 @@ pub struct EnvHandle {
     pub cancel: Arc<Notify>,
 }
 
-/// The canonical app-wide venv location, `<data_dir>/venv`
-/// ([`crate::storage::data_dir`]): `~/.local/share/cad-studio/venv` on
-/// Linux (spec §2/§6), `~/Library/Application Support/cad-studio/venv` on a
-/// macOS dev box. The agent session feeds this same path to `{{PYTHON}}`
-/// and the restricted-bash allowlist. Only this helper is ambient; every
-/// other function takes `dir` injected for tests.
-pub fn venv_dir() -> PathBuf {
+/// The Flatpak's ID up to version 1.4.1. Its environment holds its own
+/// paths, so it is used where it lies, never moved or copied.
+pub const ID_BEFORE: &str = "net.brownhouse.CadStudio";
+
+/// The app's own venv, `<data_dir>/venv` ([`crate::storage::data_dir`]):
+/// `~/.local/share/cad-studio/venv` on Linux (spec §2/§6). Every install,
+/// repair and reinstall goes here.
+pub fn own_venv_dir() -> PathBuf {
     crate::storage::data_dir().join("venv")
+}
+
+/// In a Flatpak, where the environment of the Flatpak with the earlier ID is.
+/// `var` reads the process environment.
+pub fn earlier_venv_dir(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    var("FLATPAK_ID")?;
+    let home = PathBuf::from(var("HOME")?);
+    Some(
+        home.join(".var/app")
+            .join(ID_BEFORE)
+            .join("data/cad-studio/venv"),
+    )
+}
+
+/// An environment with its interpreter and no install left unfinished.
+pub fn is_whole(dir: &Path) -> bool {
+    !unfinished(dir).exists() && locator::is_executable_file(&interpreter_path(dir))
+}
+
+/// Which environment counts: `own` if it is whole, else `earlier` if that is
+/// whole, else `own`, which is then the one to set up.
+pub fn pick_venv(own: PathBuf, earlier: Option<PathBuf>, whole: impl Fn(&Path) -> bool) -> PathBuf {
+    match earlier {
+        Some(earlier) if !whole(&own) && whole(&earlier) => earlier,
+        _ => own,
+    }
+}
+
+static CHOSEN_VENV: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+/// The venv that is checked, built with and named to the agent. The choice is
+/// kept until [`choose_venv`] looks again.
+pub fn venv_dir() -> PathBuf {
+    let chosen = CHOSEN_VENV
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    chosen.unwrap_or_else(choose_venv)
+}
+
+/// Looks again which environment counts: before a check, and after an install.
+pub fn choose_venv() -> PathBuf {
+    // a test never sees the developer's own venv
+    let earlier = if crate::agent::guard::active() {
+        None
+    } else {
+        earlier_venv_dir(|name| std::env::var_os(name))
+    };
+    let chosen = pick_venv(own_venv_dir(), earlier, is_whole);
+    *CHOSEN_VENV.write().unwrap_or_else(|e| e.into_inner()) = Some(chosen.clone());
+    chosen
 }
 
 /// `dir/bin/python` (PythonEnvironment.interpreter).
@@ -626,7 +679,7 @@ async fn check_run(dir: &Path, spawn: &Spawn) -> CheckOutcome {
     }
     let interpreter = interpreter_path(dir);
     // an install the app was closed under left only part of an environment
-    if unfinished(dir).exists() || !locator::is_executable_file(&interpreter) {
+    if !is_whole(dir) {
         // Upstream's .missing: no process runs and the versions cell keeps
         // whatever a previous verification wrote.
         return Err((EnvFailure::Missing, None));
