@@ -93,6 +93,10 @@ pub enum Message {
     Draft(String, String),
     /// The field was submitted (Return) — the commit path.
     Submit(String),
+    /// The field lost the caret with a draft in it: it commits as Return does.
+    Leave(String),
+    /// Escape in the field: the draft is dropped.
+    Revert(String),
     /// The collapse button; the payload is the new collapsed state. The
     /// SHELL persists it, then forwards.
     Collapse(bool),
@@ -365,16 +369,21 @@ fn numeric_field<'a>(
         .font(cosmic::font::mono())
         .align_x(cosmic::iced::alignment::Horizontal::Right)
         .class(cosmic::theme::iced::TextInput::Search);
-    let input = if busy {
-        input
+    if busy {
+        input.into()
     } else {
         let for_input = name.to_string();
         let for_submit = name.to_string();
-        input
+        let input = input
             .on_input(move |text| Message::Draft(for_input.clone(), text))
-            .on_submit(Message::Submit(for_submit))
-    };
-    input.into()
+            .on_submit(Message::Submit(for_submit));
+        crate::ui::field::field(
+            input,
+            draft.is_some(),
+            Message::Leave(name.to_string()),
+            Message::Revert(name.to_string()),
+        )
+    }
 }
 
 /// The "Compare with" footer (ParametersOverlay.swift:80-98): the

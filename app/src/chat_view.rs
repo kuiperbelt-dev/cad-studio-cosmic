@@ -1314,27 +1314,7 @@ fn input_field<'a>(pane: &'a ChatPane, chat: &'a ChatState, busy: bool) -> Eleme
         // (ChatInputView.swift:62-73) attaches files when the
         // clipboard holds them and lets every other paste fall
         // through to the editor.
-        .key_binding(|press| {
-            if matches!(press.key, keyboard::Key::Named(keyboard::key::Named::Enter))
-                && !press.modifiers.shift()
-                && !press.modifiers.alt()
-            {
-                Some(Binding::Custom(Message::Send))
-            } else if let keyboard::Key::Character(ch) = &press.key {
-                if ch.eq_ignore_ascii_case("v")
-                    && press.modifiers.control()
-                    && !press.modifiers.shift()
-                    && !press.modifiers.alt()
-                    && matches!(press.status, text_editor::Status::Focused { .. })
-                {
-                    Some(Binding::Custom(Message::Paste))
-                } else {
-                    Binding::from_key_press(press)
-                }
-            } else {
-                Binding::from_key_press(press)
-            }
-        })
+        .key_binding(composer_key)
         .size(BODY.size)
         .line_height(BODY.line_height())
         // leading: padding 10 + the 14pt paperclip in its 16pt frame +
@@ -1572,6 +1552,29 @@ fn warn_style() -> cosmic::theme::Container<'static> {
     })
 }
 
+/// The composer's keys. The editor hands over every press in the window, so
+/// Return and Ctrl+V are its own only while it has the caret.
+fn composer_key(press: text_editor::KeyPress) -> Option<Binding<Message>> {
+    let focused = matches!(press.status, text_editor::Status::Focused { .. });
+    match &press.key {
+        keyboard::Key::Named(keyboard::key::Named::Enter)
+            if focused && !press.modifiers.shift() && !press.modifiers.alt() =>
+        {
+            Some(Binding::Custom(Message::Send))
+        }
+        keyboard::Key::Character(ch)
+            if focused
+                && ch.eq_ignore_ascii_case("v")
+                && press.modifiers.control()
+                && !press.modifiers.shift()
+                && !press.modifiers.alt() =>
+        {
+            Some(Binding::Custom(Message::Paste))
+        }
+        _ => Binding::from_key_press(press),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1580,6 +1583,28 @@ mod tests {
     use engine::project::store::{Action, Role};
     use std::time::Instant;
     use uuid::Uuid;
+
+    fn enter(status: text_editor::Status) -> Option<Binding<Message>> {
+        let key = keyboard::Key::Named(keyboard::key::Named::Enter);
+        composer_key(text_editor::KeyPress {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Enter),
+            modifiers: keyboard::Modifiers::empty(),
+            text: Some("\r".into()),
+            status,
+        })
+    }
+
+    /// A Return typed into another field must pass the composer by.
+    #[test]
+    fn return_is_the_composers_only_with_the_caret_in_it() {
+        assert!(enter(text_editor::Status::Active).is_none());
+        assert!(matches!(
+            enter(text_editor::Status::Focused { is_hovered: false }),
+            Some(Binding::Custom(Message::Send))
+        ));
+    }
 
     fn started() -> EngineEvent {
         EngineEvent::Started { session_id: None }

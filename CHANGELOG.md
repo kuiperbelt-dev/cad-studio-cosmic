@@ -3,6 +3,7 @@
 ## 1.4.2 (not released yet)
 
 - Install on first start works on a computer without uv or Python 3.10 to 3.13, such as a new Ubuntu or Pop!_OS 26.04. CAD Studio downloads what it needs into its own folder.
+- A value typed in Parameters is built on Return and when you leave the field. Escape drops it. Return in other fields no longer goes to the chat box.
 
 ## 1.4.1 (2026-12-24)
 

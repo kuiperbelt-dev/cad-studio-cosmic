@@ -881,6 +881,8 @@ impl ProjectWindow {
             // activity crosses to the window the moment it does
             Viewer::ParameterCommit(name, value) => {
                 let _ = self.bridge.set_parameter(&name, value);
+                // a refused write puts the card back to what the part has
+                self.viewer.sync_parameters(&self.bridge.parameters());
                 self.set_activity(self.bridge.activity());
                 Task::none()
             }

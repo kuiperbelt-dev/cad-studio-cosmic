@@ -24,6 +24,7 @@ pub mod code_block;
 pub mod content_unavailable;
 #[cfg(test)]
 pub mod drawn;
+pub mod field;
 pub mod form;
 pub mod icon;
 pub mod keys;

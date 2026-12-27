@@ -1365,6 +1365,21 @@ impl ViewerPane {
                     return Task::done(Message::ParameterCommit(name, value));
                 }
             }
+            parameters_view::Message::Leave(name) => {
+                if self.parameter_drafts.contains_key(&name)
+                    && let Some((name, value)) = self.submit_parameter(&name)
+                {
+                    return Task::done(Message::ParameterCommit(name, value));
+                }
+            }
+            parameters_view::Message::Revert(name) => {
+                self.parameter_drafts.remove(&name);
+                if let Some(&committed) = self.committed_parameters.get(&name)
+                    && let Some((_, state)) = self.slider_mut(&name)
+                {
+                    state.sync_from(committed);
+                }
+            }
             parameters_view::Message::Collapse(collapsed) => {
                 self.parameters.collapsed = collapsed;
             }
@@ -3150,6 +3165,29 @@ mod tests {
             Some(("wall".to_string(), 30.0)),
             "garbage draft falls back to the live value"
         );
+    }
+
+    #[test]
+    fn leaving_a_field_commits_once_and_escape_drops_the_draft() {
+        let (_, mut pane) = pane("field-leave", &[], &["golden/model.3mf"]);
+        pane.sync_parameters(&[ModelParameter {
+            name: "wall".into(),
+            value: 2.0,
+        }]);
+        let say = |pane: &mut ViewerPane, message| {
+            let _ = pane.update(Message::Parameters(message));
+        };
+        let draft = parameters_view::Message::Draft("wall".into(), "3".into());
+
+        say(&mut pane, draft.clone());
+        say(&mut pane, parameters_view::Message::Revert("wall".into()));
+        assert!(pane.parameter_drafts.is_empty());
+        assert_eq!(pane.parameters.sliders[0].1.value, 2.0, "back to the part's");
+
+        say(&mut pane, draft);
+        say(&mut pane, parameters_view::Message::Leave("wall".into()));
+        assert!(pane.parameter_drafts.is_empty(), "consumed");
+        assert_eq!(pane.parameters.sliders[0].1.value, 3.0);
     }
 
     #[test]
