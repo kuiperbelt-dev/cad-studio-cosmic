@@ -178,6 +178,10 @@ impl OwnUv {
                             value: from + (to - from) * done,
                             step: EnvStep::DownloadingInstaller,
                         });
+                        let _ = events.try_send(EnvEvent::Received {
+                            bytes: received,
+                            total,
+                        });
                     }
                 }
                 Ok(Some(Ok(Chunk::End))) => break,

@@ -44,10 +44,15 @@ fn main() -> cosmic::iced::Result {
     // field; a restart picks it up).
     let language = app::settings_store::SettingsStore::global().load().language;
     app::localize::localize_with_override(language.as_deref());
-    let settings = cosmic_app::Settings::default().size(Size::new(
-        app::windows::welcome::ACTIONS_WIDTH + app::windows::welcome::RECENTS_WIDTH,
-        app::windows::welcome::WINDOW_HEIGHT,
-    ));
+    // The desktop's close of the welcome window comes to the app as a
+    // request, so that it can be asked about; the app ends itself when its
+    // last window has closed.
+    let settings = cosmic_app::Settings::default()
+        .exit_on_close(false)
+        .size(Size::new(
+            app::windows::welcome::ACTIONS_WIDTH + app::windows::welcome::RECENTS_WIDTH,
+            app::windows::welcome::WINDOW_HEIGHT,
+        ));
     match start {
         Start::Only(_claim) => {
             cosmic_app::run_single_instance::<app::app::CadStudio>(settings, Flags)

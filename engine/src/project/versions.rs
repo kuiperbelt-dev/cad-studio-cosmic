@@ -236,6 +236,7 @@ pub fn restore_outputs(
             atomic_write(&now, &std::fs::read(source.join(path))?)?;
         }
     }
+    super::turn_backup::prune_replaced(project_root);
     Ok(())
 }
 

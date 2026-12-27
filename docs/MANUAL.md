@@ -66,10 +66,10 @@ your own account:
 | Another agent that speaks the Agent Client Protocol | as its maker describes | with its own command |
 
 Pick the agent in **Settings > Agent**. Claude Code and Codex have their own entries. The others are under
-**ACP agent**, with presets for Gemini CLI and for two adapters that run Claude Code and Codex through `npx`
+**Other**, with presets for Gemini CLI and for two adapters that run Claude Code and Codex through `npx`
 (these need Node.js, and `npx` downloads the adapter from npm).
 
-![The Agent tab of Settings: executable, version, model, effort and Restricted Bash](images/settings-agent.png)
+![The Agent tab of Settings: executable, version, model, effort and Limit what the AI can run](images/settings-agent.png)
 
 ### What is sent
 
@@ -102,9 +102,9 @@ The agent is a program running as you. How far it can go depends on which one yo
 | Agent | Commands and files |
 |---|---|
 | Claude Code | Runs commands and edits files without asking. It is told to stay in the project folder, but nothing enforces that. |
-| Claude Code with **Restricted Bash** | Runs only the app's Python, commands that read files (such as `ls` and `cat`) and, in the project folder, commands that change files (such as `cp`, `mv` and `rm`). This is not a sandbox: Python can do anything you can. |
+| Claude Code with **Limit what the AI can run** | Runs only the app's Python, commands that read files (such as `ls` and `cat`) and, in the project folder, commands that change files (such as `cp`, `mv` and `rm`). This is not a sandbox: Python can do anything you can. |
 | Codex | Runs without asking, in Codex's sandbox: its commands can write only in the project folder and the temporary folders, and have no network access. They can read your other files. |
-| ACP agent | Follows its own rules. When it asks for permission, CAD Studio shows you the question. It may do some things without asking. |
+| Other agent | Follows its own rules. When it asks for permission, CAD Studio shows you the question. It may do some things without asking. |
 
 Only open project folders from people you trust. The app runs the project's `model.py` as you when you build or
 move a slider, and Claude Code runs the hooks and MCP servers that a project folder's own `.claude/` and
@@ -115,11 +115,14 @@ move a slider, and Claude Code runs the hooks and MCP servers that a project fol
 A project is a folder. The welcome window creates one or opens one, and lists recent projects. Right-click a
 recent project to open it, show it in Files or remove it from the list.
 
+Opening a folder that holds no project asks first. A project adds `.cadstudio/` and `output/` to the folder, and
+the agent works in it.
+
 ![The welcome window: Create New Project, Open Existing Project and three recent projects](images/welcome.png)
 
 Each project has its own window. To open another, start CAD Studio again and choose it in the welcome window.
 Closing a window or pressing Ctrl+Q asks first while a project is working. Closing one window leaves the others
-working.
+working. Closing the last window during the setup asks too.
 
 To create a project, click **Create New Project…**, type a name, click **Next** and choose where the folder
 goes. The name cannot start with a period or contain `/` or `:`.
@@ -161,7 +164,8 @@ Remove a queued message with its cross.
 
 To stop, click the stop button, or press Escape or Ctrl+period. Your part is left as it was before the message.
 If CAD Studio dies mid-message, the next open puts the part back, unless `model.py` or the versions have
-changed since. Scripts and output files that were replaced are in `.cadstudio/replaced/`.
+changed since. Scripts and output files that were replaced are in `.cadstudio/replaced/`: the newest 50
+scripts and the newest five copies of the output files.
 Stopping, or an error, holds the queue: click
 **Send now**, or type the next message and the queued ones go with it.
 
@@ -316,7 +320,8 @@ The drawing pane shows the pages the script drew: the whole object, then one pag
 
 ## Versions
 
-Every turn or build that changes `model.py` is saved as a version. The clock button in the header lists them.
+Every turn or build that changes `model.py` is saved as a version. The clock button in the header lists them, as does
+**Model > Versions**. Each one says what changed and when.
 Click one to restore its script and its output files. The chat stays as it is.
 
 Restoring replaces `model.py` and everything in `output/`, without asking. Later versions stay in the list, so you
@@ -389,25 +394,23 @@ Open with Ctrl+comma.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Agent | Claude Code | Claude Code, Codex or an ACP agent. Open projects continue with the new one. |
-| Custom path | Automatic | The agent's executable, if the app does not find it |
+| Agent | Claude Code | Claude Code, Codex or Other. Open projects continue with the new one. |
+| Program location | Automatic | The agent's executable, if the app does not find it |
 | Model | the agent's default | A model name the agent accepts |
 | Effort | Agent default | Low, medium or high. Lower answers sooner. Claude Code and Codex. |
-| Restricted Bash | off | Claude Code only. See [above](#what-the-agent-can-do-on-your-computer). |
+| Limit what the AI can run | off | Claude Code only. See [above](#what-the-agent-can-do-on-your-computer). |
 
-For an ACP agent the tab has the preset, the command (for **Custom command**) and **Check**.
-
-### Python
-
-Shows the environment's interpreter and build123d version. **Check** tests it. **Reinstall…** deletes it and
-installs it again.
+For **Other** the tab has the preset, the command (for **Custom command**) and **Check**.
 
 ### Advanced
 
+The top box shows the Python that builds the models and its build123d version. **Check** tests it and can be canceled.
+**Reinstall…** deletes it and installs it again.
+
 | Setting | Default | What it does |
 |---|---|---|
-| Output format | stream-json (real time) | Claude Code only. `json` shows the reply only when it is complete. |
-| Ignore the agent's personal configuration | on | Skips your Claude Code user settings, hooks, plugins and MCP servers, or Codex `config.toml`. Turn it off if signing in depends on them. |
+| Replies | As they are written | Claude Code only. **All at once** shows a reply when it is complete. |
+| Ignore my agent settings | on | Skips your Claude Code user settings, hooks, plugins and MCP servers, or Codex `config.toml`. Turn it off if signing in depends on them. |
 
 ## Flatpak
 
@@ -487,15 +490,15 @@ Any other option prints an error and exits with status 2.
 ### "Claude Code not found" or "Codex not found"
 
 The app searched your login shell's `PATH` and the usual install folders. Install the agent with one of the
-commands on the sheet, or type its path in **Executable path** and click **Check**.
+commands on the sheet, or type its path in **Program location** and click **Check**.
 
 ### "... isn't signed in"
 
 Run the command the message names (`claude`, or `codex login`) in a terminal and sign in, then send again. If
-you sign in through your own settings, such as `apiKeyHelper`, turn off **Ignore the agent's personal
-configuration**.
+you sign in through your own settings, such as `apiKeyHelper`, turn off **Ignore my agent
+settings**.
 
-### An ACP agent does not start
+### An agent under Other does not start
 
 The chat says why. A message that the program "was not found" means it is not on your `PATH`; the two adapter
 presets need Node.js. The app gives the agent 30 seconds to answer when it starts, which can be too short while
@@ -510,19 +513,19 @@ connection, then click **Install** again.
 ### "Neither uv nor Python 3.10–3.13 was found"
 
 This appears only on processors other than x86_64 and aarch64. Install `uv`, or a Python in that range, then
-use **Settings > Python > Reinstall…**. On Debian and Ubuntu the `venv` module is in the `python3-venv`
+use **Settings > Advanced > Reinstall…**. On Debian and Ubuntu the `venv` module is in the `python3-venv`
 package.
 
 ### "The Python environment has build123d X, which CAD Studio can't use yet. Install it again to get a version that works."
 
 Click **Install** on the setup sheet. It deletes the environment and installs a new one with an older
 build123d. Until then you cannot build models or send messages. If you closed the sheet, use
-**Settings > Python > Reinstall…**. Your projects are not changed.
+**Settings > Advanced > Reinstall…**. Your projects are not changed.
 
 ### The build123d installation fails, or "build123d or matplotlib can't be imported"
 
 Open **Show Details** for the installer's message. Check your network connection and free disk space, then use
-**Settings > Python > Reinstall…**.
+**Settings > Advanced > Reinstall…**.
 
 ### "model.py failed to build"
 

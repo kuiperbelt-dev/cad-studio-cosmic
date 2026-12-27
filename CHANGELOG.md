@@ -23,6 +23,18 @@
 - When Claude Code is not installed and Codex is, or the other way around, CAD Studio uses the one that is there. The missing-program sheet says which account you need and leads to other AI programs.
 - Open in Slicer says when no slicer is installed, and leads to COSMIC Store or the file. Programs that only preview 3MF files no longer count as a slicer.
 - Escape while you type leaves the field, and with the version list or the issue list open it closes that. Neither stops the agent any more.
+- A version says what changed and when, such as "Width 23 mm" at 10:41. The current one has a check mark, and Model > Versions opens the list.
+- Opening a folder that is not a CAD Studio project asks before it makes one there.
+- Settings and setup use plainer words, with one short line under a setting. The Python page is now part of Advanced.
+- During the setup the progress bar keeps moving, and a download of known size shows its megabytes.
+- Closing the last window or quitting during the setup asks first.
+- Check in Settings can be canceled.
+- .cadstudio/replaced/ keeps only the newest 50 scripts and the newest five copies of the output files.
+- A project opens with the cursor in the message box, and Ctrl+comma there opens Settings.
+- The header says "Setup not finished", not "Ready", while the modeling tools are missing.
+- Return on the Quit question keeps CAD Studio working.
+- Parameters read as words, such as "Lid clearance".
+- The empty drawing no longer repeats the hint of the empty model, and the message box's hint is no longer cut off.
 
 ## 1.4.1 (2026-12-24)
 

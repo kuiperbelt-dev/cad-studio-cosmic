@@ -113,6 +113,7 @@ fn project_label(command: Command) -> String {
         Command::Reveal => fl!("mostra-nel-finder"),
         Command::OpenInSlicer => fl!("apri-in-slicer"),
         Command::ProjectSettings => fl!("project-settings"),
+        Command::Versions => fl!("versioni"),
         Command::App(command) => app_label(command),
     }
 }

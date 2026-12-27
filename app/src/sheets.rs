@@ -237,8 +237,8 @@ pub fn view_quit<'a, M: Clone + 'static>(working: usize, cancel: M, quit: M) -> 
     let actions = Row::new()
         .spacing(ui::button::ACTION_GAP)
         .push(Space::new().width(Length::Fill))
-        .push(ui::button::push(fl!("annulla"), Some(cancel)))
-        .push(push_as(PushRole::Default, fl!("esci"), Some(quit)));
+        .push(ui::button::push(fl!("esci"), Some(quit)))
+        .push(push_as(PushRole::Default, fl!("close-keep"), Some(cancel)));
     let stack = Column::new()
         .spacing(14)
         .push(headline(fl!("quit-title")))
@@ -257,6 +257,44 @@ pub fn view_close<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'a, M> {
     let stack = Column::new()
         .spacing(14)
         .push(headline(fl!("close-title")))
+        .push(callout(fl!("close-text")))
+        .push(actions);
+    ui::surface::sheet_card(stack, 380.0)
+}
+
+/// The question before a folder that holds no project becomes one.
+pub fn view_adopt<'a, M: Clone + 'static>(name: String, cancel: M, create: M) -> Element<'a, M> {
+    let actions = Row::new()
+        .spacing(ui::button::ACTION_GAP)
+        .push(Space::new().width(Length::Fill))
+        .push(ui::button::push(fl!("annulla"), Some(cancel)))
+        .push(push_as(
+            PushRole::Default,
+            fl!("adopt-create"),
+            Some(create),
+        ));
+    let stack = Column::new()
+        .spacing(14)
+        .push(headline(fl!("adopt-title")))
+        .push(callout(fl!("adopt-text", name = name)))
+        .push(actions);
+    ui::surface::sheet_card(stack, 380.0)
+}
+
+/// The question before closing the app while the setup installs.
+pub fn view_close_install<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'a, M> {
+    let actions = Row::new()
+        .spacing(ui::button::ACTION_GAP)
+        .push(Space::new().width(Length::Fill))
+        .push(ui::button::push(fl!("close-stop"), Some(stop)))
+        .push(push_as(
+            PushRole::Default,
+            fl!("close-keep-install"),
+            Some(keep),
+        ));
+    let stack = Column::new()
+        .spacing(14)
+        .push(headline(fl!("close-install-title")))
         .push(callout(fl!("close-text")))
         .push(actions);
     ui::surface::sheet_card(stack, 380.0)
@@ -592,6 +630,18 @@ pub enum PythonMessage {
     Event(EnvEvent),
 }
 
+/// The height of the setup's bar, moving or filled.
+const BAR_GIRTH: f32 = 4.0;
+
+/// The progress bar of an install.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Bar {
+    /// Work of unknown size is going on.
+    Moving,
+    /// The share done, 0 to 1.
+    At(f64),
+}
+
 /// The sheet-side environment state (upstream `PythonEnvironment`'s
 /// observed fields): the reduced [`EnvState`], the appended log, and the
 /// progress bar's value + step label. The drivers emit [`EnvEvent`]s; this
@@ -602,6 +652,8 @@ pub struct SetupSheetState {
     pub log: String,
     pub progress: f64,
     pub step: String,
+    /// Bytes here and in all, for the step's download of known size.
+    pub received: Option<(u64, u64)>,
     /// A download has sent nothing for a while.
     pub silent: bool,
 }
@@ -613,6 +665,7 @@ impl SetupSheetState {
             log: String::new(),
             progress: 0.0,
             step: String::new(),
+            received: None,
             silent: false,
         }
     }
@@ -631,8 +684,13 @@ impl SetupSheetState {
             }
             EnvEvent::Progress { value, step } => {
                 self.progress = *value;
-                self.step = crate::engine_text::env_step(*step);
+                let step = crate::engine_text::env_step(*step);
+                if step != self.step {
+                    self.received = None;
+                }
+                self.step = step;
             }
+            EnvEvent::Received { bytes, total } => self.received = Some((*bytes, *total)),
             EnvEvent::Silent(silent) => self.silent = *silent,
             EnvEvent::Finished(Ok(ready)) => {
                 self.state = EnvState::Ready {
@@ -644,10 +702,37 @@ impl SetupSheetState {
                 self.state = EnvState::Missing;
                 self.progress = 0.0;
                 self.step.clear();
+                self.received = None;
             }
             EnvEvent::Finished(Err(failure)) => {
                 self.state = EnvState::Failed(crate::engine_text::env_failure(failure));
             }
+        }
+    }
+
+    /// What the progress bar shows. An install moves while the size of
+    /// what it fetches is unknown, and stops moving when nothing arrives.
+    pub fn bar(&self) -> Bar {
+        match (&self.state, self.received) {
+            (EnvState::Installing, Some((bytes, total))) => {
+                Bar::At((bytes as f64 / total.max(1) as f64).min(1.0))
+            }
+            (EnvState::Installing, None) if !self.silent => Bar::Moving,
+            _ => Bar::At(self.progress),
+        }
+    }
+
+    /// The line under the bar: the step, with the megabytes of a download
+    /// of known size.
+    pub fn step_line(&self) -> String {
+        match self.received {
+            Some((bytes, total)) => fl!(
+                "download-amount",
+                step = self.step.as_str(),
+                received = (bytes / 1_000_000) as i64,
+                total = (total / 1_000_000) as i64
+            ),
+            None => self.step.clone(),
         }
     }
 
@@ -669,6 +754,7 @@ impl SetupSheetState {
         self.progress = 0.0;
         self.step.clear();
         self.silent = false;
+        self.received = None;
     }
 }
 
@@ -728,6 +814,11 @@ pub struct PythonSetup {
     pub cancel: Option<std::sync::Arc<tokio::sync::Notify>>,
     /// Start another install when the stopped one is gone.
     pub restart: bool,
+    /// While a check that was asked for runs: the state to go back to when
+    /// it is canceled.
+    pub before_check: Option<EnvState>,
+    /// The install is being stopped so that the app can close.
+    pub stopping: bool,
 }
 
 /// PythonSetupSheet (PythonSetupSheet.swift:7-59): the app-icon head with
@@ -752,11 +843,17 @@ pub fn view_python_setup(sheet: &PythonSetup) -> Element<'_, PythonMessage> {
         stack = stack.push(
             Column::new()
                 .spacing(4)
-                .push(cosmic::iced::widget::progress_bar(
-                    0.0..=1.0,
-                    state.progress as f32,
-                ))
-                .push(callout(state.step.clone()).class(Tone::Secondary.text(Backdrop::Plain))),
+                .push(match state.bar() {
+                    Bar::Moving => Element::from(
+                        cosmic::widget::progress_bar::indeterminate_linear()
+                            .width(Length::Fill)
+                            .girth(BAR_GIRTH),
+                    ),
+                    Bar::At(done) => cosmic::iced::widget::progress_bar(0.0..=1.0, done as f32)
+                        .girth(BAR_GIRTH)
+                        .into(),
+                })
+                .push(callout(state.step_line()).class(Tone::Secondary.text(Backdrop::Plain))),
         );
     }
     if let EnvState::Failed(message) = &state.state {

@@ -38,7 +38,7 @@
 //! python Cancel                   # ... its Cancel, and `python Retry`
 //! agent Close                     # the agent-missing sheet's Close
 //! settings <tab name>             # open (or focus) the settings window
-//!                                 # at Generale/Agente/Python/Avanzate —
+//!                                 # at Generale/Agente/Avanzate —
 //!                                 # the ⌘, route without a keyboard
 //!                                 # (the :99 frame pass's per-tab capture)
 //! about                           # open or close the About window
@@ -337,11 +337,10 @@ pub fn parse(script: &str) -> Result<Vec<Step>, String> {
                 let tab = match rest {
                     "Generale" | "" => crate::windows::settings::Tab::General,
                     "Agente" => crate::windows::settings::Tab::Agent,
-                    "Python" => crate::windows::settings::Tab::Python,
-                    "Avanzate" => crate::windows::settings::Tab::Advanced,
+                    "Avanzate" | "Python" => crate::windows::settings::Tab::Advanced,
                     _ => {
                         return Err(format!(
-                            "line {}: settings wants a tab (Generale/Agente/Python/Avanzate)",
+                            "line {}: settings wants a tab (Generale/Agente/Avanzate)",
                             number + 1
                         ));
                     }

@@ -1,7 +1,7 @@
 //! setup sheet tests: event-to-state reduction and button model —
 //! synthetic EnvEvents, no processes.
 
-use app::sheets::{SetupButtons, SetupSheetState};
+use app::sheets::{Bar, SetupButtons, SetupSheetState};
 use engine::python::env::{EnvEvent, EnvFailure, EnvLog, EnvState, EnvStep, InstallError};
 
 #[test]
@@ -145,13 +145,13 @@ fn sheet_strings_match_the_en_catalog() {
     app::localize::select("en");
     assert_eq!(
         app::localize::lookup("installazione-componenti"),
-        "Python Components"
+        "Modeling tools"
     );
     assert_eq!(
         app::localize::lookup(
             "cad-studio-usa-un-ambiente-python-dedicato-con-build123d-matplotlib-e-numpy-per-generare-modelli-e-tavole-tecniche-l-installazione-scarica-circa-200-mb"
         ),
-        "CAD Studio uses a dedicated Python environment with build123d, matplotlib and numpy to generate models and technical drawings. The installation downloads about 340 MB and takes about 1.1 GB of disk space."
+        "CAD Studio needs its modeling tools: about 340 MB to download, 1.1 GB on disk."
     );
     assert_eq!(app::localize::lookup("mostra-dettagli"), "Show Details");
     assert_eq!(app::localize::lookup("fine"), "Done");
@@ -240,4 +240,32 @@ fn the_setup_says_what_is_really_downloaded_and_used() {
         );
         assert!(text.contains(down) && text.contains(disk), "{text}");
     }
+}
+
+/// The bar never stands still while something of unknown size is fetched,
+/// and a download of known size says how far it is.
+#[test]
+fn the_bar_moves_or_counts_megabytes() {
+    let mut sheet = SetupSheetState::new();
+    sheet.state = EnvState::Installing;
+    let step = |value, step| EnvEvent::Progress { value, step };
+    sheet.apply(&step(0.06, EnvStep::DownloadingInstaller));
+    assert_eq!(sheet.bar(), Bar::Moving);
+    sheet.apply(&EnvEvent::Received {
+        bytes: 5_500_000,
+        total: 22_000_000,
+    });
+    assert_eq!(sheet.bar(), Bar::At(0.25));
+    // the words around the numbers are the language's
+    let line = sheet.step_line();
+    assert!(line.contains('5') && line.contains("22"), "{line}");
+    // more of the same step keeps the count
+    sheet.apply(&step(0.08, EnvStep::DownloadingInstaller));
+    assert_eq!(sheet.bar(), Bar::At(0.25));
+
+    sheet.apply(&step(0.25, EnvStep::InstallingPackages));
+    assert_eq!(sheet.bar(), Bar::Moving);
+    assert!(!sheet.step_line().contains("22"));
+    sheet.apply(&EnvEvent::Silent(true));
+    assert_eq!(sheet.bar(), Bar::At(0.25));
 }

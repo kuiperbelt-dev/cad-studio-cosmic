@@ -182,6 +182,11 @@ pub enum EnvEvent {
         value: f64,
         step: EnvStep,
     },
+    /// How much of a download of known size is here.
+    Received {
+        bytes: u64,
+        total: u64,
+    },
     /// Nothing has arrived for [`QUIET`] while downloading (`true`), or
     /// something has again (`false`).
     Silent(bool),
@@ -502,10 +507,18 @@ fn unfinished(dir: &Path) -> PathBuf {
 /// "Show Details" opens on an empty log.
 pub fn check(dir: &Path, spawn: &Spawn) -> EnvHandle {
     let (events, handle) = channel();
+    let cancel = Arc::clone(&handle.cancel);
     let dir = dir.to_path_buf();
     let spawn = Arc::clone(spawn);
     tokio::spawn(async move {
-        let outcome = check_run(&dir, &spawn).await;
+        let activity = Activity::default();
+        let outcome = tokio::select! {
+            outcome = check_run(&dir, &spawn, &activity) => outcome,
+            () = cancel.notified() => {
+                activity.stop().await;
+                Err((EnvFailure::Canceled, None))
+            }
+        };
         if let Err((failure, detail)) = &outcome {
             let line = detail.clone().or_else(|| {
                 matches!(failure, EnvFailure::Missing)
@@ -672,7 +685,7 @@ impl Activity {
 /// the missing module), the versions line, or `None` when there is nothing to show.
 type CheckOutcome = Result<EnvReady, (EnvFailure, Option<String>)>;
 
-async fn check_run(dir: &Path, spawn: &Spawn) -> CheckOutcome {
+async fn check_run(dir: &Path, spawn: &Spawn, activity: &Activity) -> CheckOutcome {
     if let Err(error) = host::ensure_available() {
         let message = error.to_string();
         return Err((EnvFailure::HostUnavailable(message.clone()), Some(message)));
@@ -689,7 +702,7 @@ async fn check_run(dir: &Path, spawn: &Spawn) -> CheckOutcome {
         "-c".to_string(),
         VERIFY_SCRIPT.to_string(),
     ];
-    let captured = run_captured_all(spawn, &argv, work_dir(dir)).await;
+    let captured = run_captured_all(spawn, &argv, work_dir(dir), activity).await;
     let verified = captured
         .as_ref()
         .and_then(|(ok, stdout, _)| ok.then_some(stdout.clone()))
@@ -1008,7 +1021,7 @@ async fn run_step(
 /// waiting for the child to be reaped. Stderr lines flow past but are not
 /// collected — upstream parses `output` only.
 async fn run_captured(spawn: &Spawn, argv: &[String], cwd: &Path) -> Option<(bool, String)> {
-    let (ok, stdout, _) = run_captured_all(spawn, argv, cwd).await?;
+    let (ok, stdout, _) = run_captured_all(spawn, argv, cwd, &Activity::default()).await?;
     Some((ok, stdout))
 }
 
@@ -1020,13 +1033,16 @@ async fn run_captured_all(
     spawn: &Spawn,
     argv: &[String],
     cwd: &Path,
+    activity: &Activity,
 ) -> Option<(bool, String, String)> {
     let process = spawn(argv, cwd, &[]).ok()?;
     let RunningProcess {
+        pid,
         mut lines,
         exit_status,
         ..
     } = process;
+    activity.set_child(Some(pid));
     let mut stdout = String::new();
     let mut stderr = String::new();
     while let Some(line) = lines.recv().await {
@@ -1042,6 +1058,7 @@ async fn run_captured_all(
         }
     }
     let status = exit_status.await.ok()?;
+    activity.set_child(None);
     Some((status.success(), stdout, stderr))
 }
 

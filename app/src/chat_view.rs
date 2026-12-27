@@ -811,14 +811,21 @@ fn version_marker<'a>(
     number: i64,
     busy: bool,
 ) -> Element<'a, Message> {
+    let words = match chat.version_labels.get(&number) {
+        Some(label) => format!("{} · {label}", message.text),
+        None => message.text.clone(),
+    };
     let mut line = Row::new()
         .spacing(6)
         .align_y(Alignment::Center)
         .push(sf_icon(Symbol::ClockArrowCirclepath, 11, Tone::Secondary))
         .push(
-            styled_text(message.text.as_str(), CAPTION, Tone::Secondary).font(cosmic::font::mono()),
-        )
-        .push(Space::new().width(Length::Fill));
+            styled_text(words, CAPTION, Tone::Secondary)
+                .font(cosmic::font::mono())
+                .wrapping(Wrapping::None)
+                .ellipsize(Ellipsize::Middle(EllipsizeHeightLimit::Lines(1)))
+                .width(Length::Fill),
+        );
     match chat::marker_affordance(number, &chat.versions, chat.current_version, busy) {
         MarkerAffordance::None => {}
         MarkerAffordance::Current => {
@@ -1576,6 +1583,16 @@ fn composer_key(press: text_editor::KeyPress) -> Option<Binding<Message>> {
         {
             Some(Binding::Custom(Message::Paste))
         }
+        // other Ctrl keys are the app's: the editor would type the letter
+        keyboard::Key::Character(ch)
+            if press.modifiers.control()
+                && !press.modifiers.alt()
+                && !["a", "c", "v", "x"]
+                    .iter()
+                    .any(|editing| ch.eq_ignore_ascii_case(editing)) =>
+        {
+            None
+        }
         _ => Binding::from_key_press(press),
     }
 }
@@ -1612,6 +1629,23 @@ mod tests {
             press(keyboard::key::Named::Escape, focused),
             Some(Binding::Sequence(_))
         ));
+    }
+
+    #[test]
+    fn ctrl_comma_passes_the_box_by_and_ctrl_c_does_not() {
+        let ctrl = |letter: &str| {
+            let key = keyboard::Key::Character(letter.into());
+            composer_key(text_editor::KeyPress {
+                key: key.clone(),
+                modified_key: key,
+                physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Comma),
+                modifiers: keyboard::Modifiers::CTRL,
+                text: Some(letter.into()),
+                status: text_editor::Status::Focused { is_hovered: false },
+            })
+        };
+        assert!(ctrl(",").is_none());
+        assert!(matches!(ctrl("c"), Some(Binding::Copy)));
     }
 
     /// A Return typed into another field must pass the composer by.

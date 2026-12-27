@@ -187,10 +187,63 @@ pub fn discard(root: &Path) -> std::io::Result<()> {
     std::fs::remove_dir_all(old)
 }
 
+/// How many copies of each kind of folder `replaced/` keeps.
+const REPLACED_KEPT: usize = 5;
+
+/// How many scripts it keeps. They are small, and one may hold edits made by hand.
+const REPLACED_SCRIPTS_KEPT: usize = 50;
+
+/// Drop the oldest copies of each kind from `replaced/`. Only names the app
+/// writes there count; anything else in the folder stays.
+pub(super) fn prune_replaced(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(replaced_dir(root)) else {
+        return;
+    };
+    // (kind, when it was made, where it is, whether it is a folder)
+    let mut ours: Vec<(&str, i128, PathBuf, bool)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let kind = entry.file_type().ok()?;
+            let (prefix, stamp) = if kind.is_file() {
+                ("model-", name.strip_prefix("model-")?.strip_suffix(".py")?)
+            } else if kind.is_dir() {
+                ["output-", "turn-"]
+                    .into_iter()
+                    .find_map(|prefix| Some((prefix, name.strip_prefix(prefix)?)))?
+            } else {
+                return None;
+            };
+            let at = stamp.parse().ok()?;
+            Some((prefix, at, entry.path(), kind.is_dir()))
+        })
+        .collect();
+    ours.sort_by_key(|(_, at, ..)| std::cmp::Reverse(*at));
+    let mut seen = std::collections::HashMap::new();
+    for (prefix, _, path, is_dir) in ours {
+        let count = seen.entry(prefix).or_insert(0);
+        *count += 1;
+        let kept = if is_dir {
+            REPLACED_KEPT
+        } else {
+            REPLACED_SCRIPTS_KEPT
+        };
+        if *count > kept {
+            // a copy that cannot be removed now is tried again next time
+            let _ = if is_dir {
+                std::fs::remove_dir_all(path)
+            } else {
+                std::fs::remove_file(path)
+            };
+        }
+    }
+}
+
 /// Keep a script that is about to be replaced.
 pub(super) fn set_aside(root: &Path, script: &[u8]) -> std::io::Result<PathBuf> {
     let path = replaced_dir(root).join(format!("model-{}.py", stamp()));
     atomic_write(&path, script)?;
+    prune_replaced(root);
     Ok(path)
 }
 
@@ -280,6 +333,7 @@ fn recover_held(root: &Path) -> std::io::Result<Recovery> {
         // not a copy to trust: out of the way, with whatever it holds
         std::fs::create_dir_all(replaced_dir(root))?;
         std::fs::rename(&dir, replaced_dir(root).join(format!("turn-{}", stamp())))?;
+        prune_replaced(root);
         return Ok(Recovery::Nothing);
     };
     let newer = store::load_metadata_or_new(root).current_version != held.version
@@ -333,6 +387,31 @@ mod tests {
             .filter(|path| path.is_file())
             .map(|path| std::fs::read_to_string(path).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn replaced_keeps_the_newest_of_each_kind_and_leaves_other_files() {
+        let dir = project();
+        let root = dir.path();
+        let folder = replaced_dir(root);
+        std::fs::create_dir_all(&folder).unwrap();
+        for at in 1..=52 {
+            std::fs::write(folder.join(format!("model-{at}.py")), "s").unwrap();
+        }
+        for at in 1..=6 {
+            std::fs::create_dir_all(folder.join(format!("output-{at}/sub"))).unwrap();
+        }
+        for theirs in ["notes.txt", "model-mine.py", "output-final"] {
+            std::fs::write(folder.join(theirs), "keep").unwrap();
+        }
+        set_aside(root, b"newest").unwrap();
+
+        let has = |name: &str| folder.join(name).exists();
+        // the new one, then 52 down to 4
+        assert!(!has("model-1.py") && !has("model-2.py") && !has("model-3.py"));
+        assert!(has("model-4.py") && has("model-10.py") && has("model-52.py"));
+        assert!(!has("output-1") && has("output-2") && has("output-6"));
+        assert!(has("notes.txt") && has("model-mine.py") && has("output-final"));
     }
 
     #[test]

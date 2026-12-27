@@ -81,6 +81,8 @@ pub struct ChatState {
     /// mirrors them from the bridge; a marker whose number is not here
     /// shows no Current/Restore affordance (ChatView.swift:205).
     pub versions: Vec<i64>,
+    /// What each version changed and when, as its marker says it.
+    pub version_labels: std::collections::HashMap<i64, String>,
     /// The version the project currently sits on (upstream
     /// `project.metadata.currentVersion`).
     pub current_version: Option<i64>,
@@ -106,6 +108,7 @@ impl ChatState {
             draft: String::new(),
             draft_attachments: Vec::new(),
             versions: Vec::new(),
+            version_labels: Default::default(),
             current_version: None,
             tool_last_emit: HashMap::new(),
         }
