@@ -120,8 +120,22 @@ pub fn stored<'a>(setting: Option<&str>, apps: &'a [SlicerApp]) -> Option<&'a Sl
 /// Desktop ids of slicers contain one of these; other programs that open 3MF
 /// files (previewers, CAD tools) do not.
 const SLICERS: [&str; 16] = [
-    "orca", "bambu", "prusa", "cura", "slic3r", "superslicer", "anycubic", "creality", "lychee",
-    "chitubox", "qidi", "ideamaker", "elegoo", "flashprint", "luban", "simplify3d",
+    "orca",
+    "bambu",
+    "prusa",
+    "cura",
+    "slic3r",
+    "superslicer",
+    "anycubic",
+    "creality",
+    "lychee",
+    "chitubox",
+    "qidi",
+    "ideamaker",
+    "elegoo",
+    "flashprint",
+    "luban",
+    "simplify3d",
 ];
 
 fn is_slicer(app: &SlicerApp) -> bool {

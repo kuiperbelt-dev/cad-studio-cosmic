@@ -95,7 +95,11 @@ fn view_not_built<'a>(command: Command) -> Element<'a, Message> {
             fl!("annulla"),
             Some(Message::SheetKey(true)),
         ))
-        .push(push_as(PushRole::Default, go, Some(Message::SheetKey(false))));
+        .push(push_as(
+            PushRole::Default,
+            go,
+            Some(Message::SheetKey(false)),
+        ));
     let stack = Column::new()
         .spacing(14)
         .push(crate::sheets::headline(fl!("not-built-title")))

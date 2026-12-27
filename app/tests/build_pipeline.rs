@@ -587,10 +587,7 @@ async fn a_turn_with_a_script_that_does_not_run_is_not_a_success() {
     // SAFETY: as above.
     unsafe { std::env::set_var("CAD_FAKE_PY_MODE", "fail") };
     bridge.enqueue("longer".into(), Vec::new()).unwrap();
-    run_until(&mut messages, |m| {
-        matches!(m, Message::TurnStarted { .. })
-    })
-    .await;
+    run_until(&mut messages, |m| matches!(m, Message::TurnStarted { .. })).await;
     // the agent's edit, while the turn runs
     std::fs::write(root.join("model.py"), "wall = 2\nheight = broken\n").unwrap();
     run_until(&mut messages, |m| {
@@ -643,10 +640,7 @@ async fn a_stopped_turn_leaves_the_script_unchanged() {
     })
     .await;
     assert_eq!(script(), "wall = 2\nheight = 10\n");
-    assert_eq!(
-        bridge.activity().text(),
-        "Stopped. Your part is unchanged."
-    );
+    assert_eq!(bridge.activity().text(), "Stopped. Your part is unchanged.");
 
     bridge.enqueue("longer".into(), Vec::new()).unwrap();
     run_until(&mut messages, edit).await;

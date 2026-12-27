@@ -3364,11 +3364,8 @@ mod shell_behavior {
         let dir = tempfile::tempdir().unwrap();
         let codex = dir.path().join("codex");
         std::fs::write(&codex, "#!/bin/sh\necho codex-cli 1.0.0\n").unwrap();
-        std::fs::set_permissions(
-            &codex,
-            std::os::unix::fs::PermissionsExt::from_mode(0o755),
-        )
-        .unwrap();
+        std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
         let settings = engine::settings::Settings {
             codex_path: Some(codex.display().to_string()),
             claude_path: Some(dir.path().join("none").display().to_string()),

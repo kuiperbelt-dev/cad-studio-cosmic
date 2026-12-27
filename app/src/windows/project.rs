@@ -935,12 +935,10 @@ impl ProjectWindow {
                 self.set_activity(self.bridge.activity());
                 Task::none()
             }
-            Viewer::Parameters(parameters_view::Message::GoBack) => {
-                match self.bridge.not_built() {
-                    Some(number) => self.restore(number),
-                    None => Task::none(),
-                }
-            }
+            Viewer::Parameters(parameters_view::Message::GoBack) => match self.bridge.not_built() {
+                Some(number) => self.restore(number),
+                None => Task::none(),
+            },
             // the slider/field commit the pane emits (the pane's local
             // half — value snap, draft clear — already ran): the bridge
             // rewrites model.py and starts the build, and the working

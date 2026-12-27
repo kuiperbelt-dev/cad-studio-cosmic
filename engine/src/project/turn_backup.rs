@@ -67,7 +67,10 @@ pub fn roll_back(root: &Path, version: Option<&Path>) -> std::io::Result<bool> {
         for entry in std::fs::read_dir(version.join(OUTPUT_DIR))? {
             let entry = entry?;
             if entry.file_type()?.is_file() {
-                std::fs::copy(entry.path(), folder::output_dir(root).join(entry.file_name()))?;
+                std::fs::copy(
+                    entry.path(),
+                    folder::output_dir(root).join(entry.file_name()),
+                )?;
             }
         }
     }

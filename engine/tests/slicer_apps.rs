@@ -139,8 +139,14 @@ fn only_a_slicer_is_opened_unasked() {
         app("orca-slicer.desktop"),
     ];
     let pick = |setting, default| slicer_for(setting, default, &apps).map(|a| a.id.as_str());
-    assert_eq!(pick(None, Some(previewer)), Some("com.bambulab.BambuStudio.desktop"));
-    assert_eq!(pick(None, Some("orca-slicer.desktop")), Some("orca-slicer.desktop"));
+    assert_eq!(
+        pick(None, Some(previewer)),
+        Some("com.bambulab.BambuStudio.desktop")
+    );
+    assert_eq!(
+        pick(None, Some("orca-slicer.desktop")),
+        Some("orca-slicer.desktop")
+    );
     // a program chosen in Settings is taken at its word
     assert_eq!(pick(Some(previewer), None), Some(previewer));
     assert!(slicer_for(None, Some(previewer), &apps[..1]).is_none());

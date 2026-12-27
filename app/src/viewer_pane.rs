@@ -3190,7 +3190,10 @@ mod tests {
         say(&mut pane, draft.clone());
         say(&mut pane, parameters_view::Message::Revert("wall".into()));
         assert!(pane.parameter_drafts.is_empty());
-        assert_eq!(pane.parameters.sliders[0].1.value, 2.0, "back to the part's");
+        assert_eq!(
+            pane.parameters.sliders[0].1.value, 2.0,
+            "back to the part's"
+        );
 
         say(&mut pane, draft);
         say(&mut pane, parameters_view::Message::Leave("wall".into()));
@@ -3284,7 +3287,7 @@ mod tests {
             pane.parameters.collapsed = collapsed;
             for busy in [false, true] {
                 let ctx = OverlayContext {
-            not_built: false,
+                    not_built: false,
                     previous: &previous,
                     busy,
                     versions: &versions,

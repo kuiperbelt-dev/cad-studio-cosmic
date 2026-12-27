@@ -156,7 +156,10 @@ fn restore_swaps_everything_and_clears_output() {
     assert!(!root.join("output/stale.txt").exists()); // v2's file gone with v2's output
     let chat = std::fs::read_to_string(root.join(".cadstudio/chat.json")).unwrap();
     assert_eq!(chat, talk, "going back does not unsay anything");
-    assert!(!root.join(".cadstudio/replaced").exists(), "both were recorded");
+    assert!(
+        !root.join(".cadstudio/replaced").exists(),
+        "both were recorded"
+    );
     std::fs::write(root.join("model.py"), "wall = 11\n").unwrap();
     restore(&root, &v1).unwrap();
     let kept: Vec<_> = std::fs::read_dir(root.join(".cadstudio/replaced"))

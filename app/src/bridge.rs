@@ -56,11 +56,11 @@ use engine::agent::session::{
 use engine::project::folder;
 use engine::project::manifest::Manifest;
 use engine::project::outputs::missing_files;
-use engine::project::turn_backup;
 use engine::project::parameters::{
     ModelParameter, ParameterError, ordered_parameters, set_parameter as rewrite_parameter,
 };
 use engine::project::store::{self, Action, ChatMessage, ProjectMetadata, Role};
+use engine::project::turn_backup;
 use engine::project::versions::{self, ProjectVersion};
 use engine::python::env::{EnvState, interpreter_path, venv_dir};
 use engine::python::model::{BuildEvent, BuildHandle, BuildOutcome, run_model};
@@ -466,7 +466,11 @@ impl Bridge {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (msg_tx, msg_rx) = unbounded();
         if let Some(kept) = store::keep_unreadable_files(&root) {
-            note(&root, fl!("chat-unreadable"), Some(kept.display().to_string()));
+            note(
+                &root,
+                fl!("chat-unreadable"),
+                Some(kept.display().to_string()),
+            );
         }
         let cut_off = undo_unfinished_turn(&root);
         let mut loaded = Pipeline::load(&root);
@@ -686,9 +690,7 @@ impl Bridge {
             .versions
             .iter()
             .find(|version| version.number == number)
-            .map(|version| {
-                versions::restore(&self.root, version).map_err(|err| err.to_string())
-            })
+            .map(|version| versions::restore(&self.root, version).map_err(|err| err.to_string()))
             .unwrap_or_else(|| Err(fl!("version-not-in-history", version = number)));
         match outcome {
             Ok(()) => {
