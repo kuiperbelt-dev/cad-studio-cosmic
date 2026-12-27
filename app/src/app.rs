@@ -30,7 +30,8 @@ use engine::agent::locator::{self, AgentKind};
 use engine::agent::session::{EngineEvent, TurnOutcome};
 use engine::project::store;
 use engine::python::env::{
-    EnvEvent, EnvFailure, EnvHandle, EnvState, check, command_probe, reinstall, streaming_spawn, venv_dir, Probe, Spawn, start_over,
+    EnvEvent, EnvFailure, EnvHandle, EnvState, Probe, Spawn, check, command_probe, reinstall,
+    start_over, streaming_spawn, venv_dir,
 };
 use engine::python::uv::OwnUv;
 use engine::slicer_apps::{self, SlicerApp};

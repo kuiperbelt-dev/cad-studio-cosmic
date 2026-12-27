@@ -776,9 +776,8 @@ pub fn view_python_setup(sheet: &PythonSetup) -> Element<'_, PythonMessage> {
         );
     }
     if installing && state.silent {
-        stack = stack.push(
-            callout(fl!("download-silent")).class(Tone::Danger.text(Backdrop::Plain)),
-        );
+        stack =
+            stack.push(callout(fl!("download-silent")).class(Tone::Danger.text(Backdrop::Plain)));
     }
     // the disclosure (upstream DisclosureGroup at `.callout`): a chevron
     // and the primary label toggle the mono log; the label stays
@@ -804,7 +803,9 @@ pub fn view_python_setup(sheet: &PythonSetup) -> Element<'_, PythonMessage> {
                 .width(Length::Fill)
                 // short enough that the sheet itself need not scroll in the
                 // welcome window
-                .height(160.0),
+                .height(160.0)
+                // the reason is at the end, and new lines arrive there
+                .anchor_bottom(),
             )
             .padding(8)
             .width(Length::Fill)

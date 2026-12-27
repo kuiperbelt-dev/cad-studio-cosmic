@@ -46,6 +46,7 @@ pub fn install_error(error: &InstallError) -> String {
         InstallError::DownloadMismatch => fl!("download-mismatch"),
         InstallError::ConnectionLost => fl!("connection-lost"),
         InstallError::DownloadRefused => fl!("download-refused"),
+        InstallError::PythonDownloadsOff => fl!("python-downloads-off"),
         InstallError::DiskFull => fl!("disk-full"),
         InstallError::SaveFailed { error } => fl!("download-not-saved", error = error.as_str()),
         InstallError::SpawnFailed { command, error } => format!("{command}: {error}"),

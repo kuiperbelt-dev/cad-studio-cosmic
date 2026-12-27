@@ -377,7 +377,10 @@ async fn a_second_try_keeps_what_was_already_downloaded() {
     );
     // looked at before the install tidies its cache away
     assert!(cached.exists(), "the download was thrown away");
-    assert!(!machine.venv().join("half").exists(), "the half-made environment stayed");
+    assert!(
+        !machine.venv().join("half").exists(),
+        "the half-made environment stayed"
+    );
     assert!(ready(&drain(handle).await));
     assert_eq!(hits.load(Ordering::SeqCst), 1, "the installer came again");
 }

@@ -114,6 +114,9 @@ pub enum InstallError {
     ConnectionLost,
     /// The download server answered with an error.
     DownloadRefused,
+    /// The computer's own uv is set never to download Python, and there is
+    /// none it may use.
+    PythonDownloadsOff,
     /// The download found no room on the disk.
     DiskFull,
     /// The download could not be written; `error` is the OS error text.
@@ -174,7 +177,10 @@ pub struct InstallStep {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EnvEvent {
     Log(EnvLog),
-    Progress { value: f64, step: EnvStep },
+    Progress {
+        value: f64,
+        step: EnvStep,
+    },
     /// Nothing has arrived for [`QUIET`] while downloading (`true`), or
     /// something has again (`false`).
     Silent(bool),
@@ -426,6 +432,11 @@ pub fn command_probe() -> Probe {
     })
 }
 
+/// There while an install has not finished, beside `dir`.
+fn unfinished(dir: &Path) -> PathBuf {
+    dir.with_extension("installing")
+}
+
 /// Checks an existing venv (PythonEnvironment.check:34-47): a
 /// non-executable interpreter fails with [`EnvFailure::Missing`] without
 /// running anything (upstream's `.missing`), otherwise the verification
@@ -610,7 +621,8 @@ async fn check_run(dir: &Path, spawn: &Spawn) -> CheckOutcome {
         return Err((EnvFailure::HostUnavailable(message.clone()), Some(message)));
     }
     let interpreter = interpreter_path(dir);
-    if !locator::is_executable_file(&interpreter) {
+    // an install the app was closed under left only part of an environment
+    if unfinished(dir).exists() || !locator::is_executable_file(&interpreter) {
         // Upstream's .missing: no process runs and the versions cell keeps
         // whatever a previous verification wrote.
         return Err((EnvFailure::Missing, None));
@@ -707,6 +719,7 @@ async fn install_run(
         }
     };
     let cwd = work_dir(dir).to_path_buf();
+    let _ = fs::write(unfinished(dir), "");
     for step in &steps {
         advance(events, step.progress, step.step).await;
         let downloads = matches!(
@@ -727,6 +740,7 @@ async fn install_run(
     let Some((build123d_version, versions)) = verified else {
         return Err(fail(events, 0.95, InstallError::VerificationFailed).await);
     };
+    let _ = fs::remove_file(unfinished(dir));
     advance(events, 1.0, EnvStep::Installed).await;
     set_shared_versions(Some(versions.clone()));
     if let Some(own) = fetched {
@@ -779,6 +793,11 @@ fn cause(output: &str) -> Option<InstallError> {
         "max retries exceeded",
     ];
     let output = output.to_lowercase();
+    if output.contains("python downloads are set to 'never'")
+        || output.contains("python-downloads = \"never\"")
+    {
+        return Some(InstallError::PythonDownloadsOff);
+    }
     let has = |signs: &[&str]| signs.iter().any(|sign| output.contains(sign));
     if has(&DISK) {
         Some(InstallError::DiskFull)

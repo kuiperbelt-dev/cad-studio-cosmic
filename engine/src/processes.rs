@@ -292,7 +292,12 @@ pub fn tree(pid: u32) -> Vec<u32> {
     let mut next = 0;
     while next < pids.len() {
         let parent = pids[next];
-        pids.extend(parents.iter().filter(|(_, p)| *p == parent).map(|(c, _)| *c));
+        pids.extend(
+            parents
+                .iter()
+                .filter(|(_, p)| *p == parent)
+                .map(|(c, _)| *c),
+        );
         next += 1;
     }
     pids

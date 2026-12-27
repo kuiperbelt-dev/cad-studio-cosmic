@@ -198,7 +198,9 @@ fn a_lost_connection_is_said_in_plain_words_with_the_button_to_press() {
     ))));
     assert_eq!(
         sheet.state,
-        EnvState::Failed("The internet connection was lost. Check it, then press Try Again.".into())
+        EnvState::Failed(
+            "The internet connection was lost. Check it, then press Try Again.".into()
+        )
     );
     assert_eq!(app::sheets::install_label(&sheet.state), "Try Again");
     assert_eq!(app::sheets::install_label(&EnvState::Missing), "Install");
@@ -215,7 +217,10 @@ fn a_canceled_install_offers_install_again_with_an_empty_bar() {
     sheet.apply(&EnvEvent::Silent(true));
     assert!(sheet.silent);
     sheet.apply(&EnvEvent::Finished(Err(EnvFailure::Canceled)));
-    assert_eq!((sheet.state.clone(), sheet.progress), (EnvState::Missing, 0.0));
+    assert_eq!(
+        (sheet.state.clone(), sheet.progress),
+        (EnvState::Missing, 0.0)
+    );
     sheet.begin_installing();
     assert!(!sheet.silent);
 }
