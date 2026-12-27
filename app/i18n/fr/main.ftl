@@ -589,3 +589,4 @@ connection-lost = La connexion Internet a été perdue. Vérifiez-la, puis cliqu
 download-refused = Le serveur de téléchargement a refusé un fichier. Patientez un peu, puis cliquez sur Réessayer.
 try-again = Réessayer
 download-silent = Rien n’est arrivé depuis 30 secondes. Vérifiez votre connexion Internet ou cliquez sur Réessayer.
+checking-python = Vérification de la configuration Python…

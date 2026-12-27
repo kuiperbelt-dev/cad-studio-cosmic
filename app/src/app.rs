@@ -1214,7 +1214,7 @@ impl CadStudio {
         let state = self.python.state.state.clone();
         for window in self.windows.values_mut() {
             if let WindowKind::Project(project) = window {
-                project.bridge.set_python_state(state.clone());
+                project.set_python_state(state.clone());
             }
         }
     }
@@ -1774,9 +1774,7 @@ impl CadStudio {
         // the window inherits the app-level python state (a check that
         // finished before the window opened — upstream's shared singleton)
         if let Some(WindowKind::Project(project)) = self.windows.get_mut(&id) {
-            project
-                .bridge
-                .set_python_state(self.python.state.state.clone());
+            project.set_python_state(self.python.state.state.clone());
         }
         self.recents.add(&root);
 

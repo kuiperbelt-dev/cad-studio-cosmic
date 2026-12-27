@@ -589,3 +589,4 @@ connection-lost = La connessione a Internet si è interrotta. Controllala, poi p
 download-refused = Il server di scaricamento ha rifiutato un file. Aspetta un po’, poi premi Riprova.
 try-again = Riprova
 download-silent = Da 30 secondi non arriva nulla. Controlla la connessione a Internet o premi Riprova.
+checking-python = Controllo della configurazione di Python…
