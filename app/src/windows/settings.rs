@@ -1,5 +1,5 @@
-//! The settings window (upstream SettingsView.swift): four tabs — Generale,
-//! Agente, Python, Avanzate — in a separate non-modal window (the
+//! The settings window (upstream SettingsView.swift): three tabs — Generale,
+//! Agente, Avanzate — in a separate non-modal window (the
 //! sheets' body-replacement pattern is for modal gates; settings must not
 //! block the app). Every field writes through the ONE-writer law: the
 //! engine settings.json via load-modify-save (the app layer owns the
@@ -62,8 +62,7 @@ pub fn height(tab: Tab, engine: AgentKind) -> f32 {
         (Tab::Agent, AgentKind::Claude) => 667.0,
         (Tab::Agent, AgentKind::Codex) => 613.0,
         (Tab::Agent, AgentKind::Acp) => 400.0,
-        (Tab::Python, _) => 279.0,
-        (Tab::Advanced, _) => 360.0,
+        (Tab::Advanced, _) => 500.0,
     }
 }
 
@@ -84,21 +83,20 @@ pub(crate) fn engine_index(kind: AgentKind) -> usize {
 /// [`Element`]s — see chat_view.rs).
 type Text<'a> = cosmic::iced::widget::Text<'a, cosmic::theme::Theme, cosmic::Renderer>;
 
-// ─── the four tabs ──────────────────────────────────────────────────────────
+// ─── the three tabs ──────────────────────────────────────────────────────────
 
-/// The four tabs (SettingsView.swift:6-17), opened at Generale like a
+/// The tabs (SettingsView.swift:6-17), opened at Generale like a
 /// fresh upstream Settings scene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
     #[default]
     General,
     Agent,
-    Python,
     Advanced,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::General, Tab::Agent, Tab::Python, Tab::Advanced];
+    pub const ALL: [Tab; 3] = [Tab::General, Tab::Agent, Tab::Advanced];
 
     /// The tab's title (its catalog key: `generale`, `agente`, `python`,
     /// `avanzate`).
@@ -106,7 +104,6 @@ impl Tab {
         match self {
             Tab::General => fl!("generale"),
             Tab::Agent => fl!("agente"),
-            Tab::Python => fl!("python"),
             Tab::Advanced => fl!("avanzate"),
         }
     }
@@ -116,7 +113,6 @@ impl Tab {
         match self {
             Tab::General => Symbol::Gearshape,
             Tab::Agent => Symbol::Sparkles,
-            Tab::Python => Symbol::ChevronLeftForwardslashChevronRight,
             Tab::Advanced => Symbol::Gearshape2,
         }
     }
@@ -578,7 +574,7 @@ pub fn stage(message: &Message, settings: &mut Settings) {
 
 /// The window body (SettingsView.swift:3-21): the toolbar's tab items,
 /// then the selected tab's grouped Form. `python` is the app's shared
-/// environment state — the Python tab renders it, the app's drivers own
+/// environment state — the Advanced tab renders it, the app's drivers own
 /// it.
 pub fn view<'a>(state: &'a SettingsState, python: &EnvState) -> Element<'a, Message> {
     let mut tabs = Row::new().spacing(TAB_GAP).align_y(Alignment::Center);
@@ -588,8 +584,11 @@ pub fn view<'a>(state: &'a SettingsState, python: &EnvState) -> Element<'a, Mess
     let parts = match state.tab {
         Tab::General => view_general(state),
         Tab::Agent => view_agent(state),
-        Tab::Python => view_python(python),
-        Tab::Advanced => view_advanced(state),
+        Tab::Advanced => {
+            let mut parts = view_python(python);
+            parts.extend(view_advanced(state));
+            parts
+        }
     };
     Column::new()
         .push(
@@ -748,13 +747,21 @@ fn slicer_picker(state: &SettingsState) -> Element<'_, Message> {
 /// half the row).
 const ENGINE_PICKER_WIDTH: f32 = 300.0;
 
+/// An engine as the picker names it.
+fn engine_name(kind: AgentKind) -> String {
+    match kind {
+        AgentKind::Acp => fl!("agent-other"),
+        AgentKind::Claude | AgentKind::Codex => kind.display_name().to_string(),
+    }
+}
+
 /// Agente (SettingsView.swift:64-169).
 fn view_agent(state: &SettingsState) -> Vec<Element<'_, Message>> {
     let engines = ENGINES
         .iter()
         .map(|kind| {
             (
-                kind.display_name().to_string(),
+                engine_name(*kind),
                 Some(Message::Engine(*kind)),
             )
         })
@@ -873,7 +880,7 @@ fn acp_section(state: &SettingsState) -> Element<'_, Message> {
         || engine::agent::acp::command::preset(&state.acp_agent).is_none()
     {
         rows.push(form::styled_row(
-            form::label_text(fl!("acp-command-label")).font(cosmic::font::mono()),
+            form::label_text(fl!("acp-command-label")),
             form::field(
                 fl!("acp-command-placeholder"),
                 state.acp_command.as_str(),
@@ -923,7 +930,7 @@ fn engine_section(state: &SettingsState) -> Element<'_, Message> {
         form::row(fl!("eseguibile"), executable),
         form::row(fl!("versione-2"), version),
         form::styled_row(
-            form::label_text(fl!("percorso-personalizzato")).font(cosmic::font::mono()),
+            form::label_text(fl!("percorso-personalizzato")),
             form::field(
                 fl!("automatico"),
                 state.custom_paths[slot].as_str(),
@@ -932,7 +939,7 @@ fn engine_section(state: &SettingsState) -> Element<'_, Message> {
             ),
         ),
         form::styled_row(
-            form::label_text(fl!("modello-2")).font(cosmic::font::mono()),
+            form::label_text(fl!("modello-2")),
             form::field(
                 fl!("predefinito-di", agent = kind.display_name()),
                 state.models[slot].as_str(),
@@ -988,7 +995,6 @@ fn view_python(python: &EnvState) -> Vec<Element<'static, Message>> {
             form::row(fl!("build123d"), build123d),
             form::full_row(actions),
         ]),
-        form::footer(fl!("pacchetti-build123d-matplotlib-numpy")),
     ]
 }
 
@@ -1169,11 +1175,9 @@ mod tests {
         let claude = state.height();
         state.update(&Message::Engine(AgentKind::Codex));
         let codex = state.height();
-        state.update(&Message::Tab(Tab::Python));
-        let python = state.height();
         state.update(&Message::Tab(Tab::Advanced));
         let advanced = state.height();
-        assert!(python < advanced && advanced < general && general < claude);
+        assert!(advanced < general && general < claude);
         assert!(codex < claude && codex > general);
         // the engine matters only on the Agent tab
         assert_eq!(height(Tab::General, AgentKind::Codex), general);
@@ -1270,7 +1274,7 @@ mod tests {
             persists(message)
         };
         assert!(!stage_and_persists(
-            &Message::Tab(Tab::Python),
+            &Message::Tab(Tab::Advanced),
             &mut settings
         ));
         assert!(!stage_and_persists(
@@ -1612,8 +1616,8 @@ mod tests {
         state.update(&Message::Verify(AgentKind::Claude));
         let _ = view(&state, &EnvState::Unknown);
 
-        // Python over every environment state
-        state.update(&Message::Tab(Tab::Python));
+        // Advanced over every environment state
+        state.update(&Message::Tab(Tab::Advanced));
         for python in [
             EnvState::Unknown,
             EnvState::Checking,

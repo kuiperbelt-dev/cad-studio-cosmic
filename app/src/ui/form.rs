@@ -31,9 +31,8 @@ pub const MARGIN: f32 = 20.0;
 pub const SECTION_GAP: f32 = 10.0;
 /// Below a footer, before the next box (on top of the section gap).
 const FOOTER_BOTTOM: f32 = 16.0;
-/// A footer's leading inset: its lines run nearly box-wide, flush with
-/// the box's trailing edge.
-const FOOTER_LEADING: f32 = 6.0;
+/// A footer's leading inset: in line with the labels in its box.
+const FOOTER_LEADING: f32 = INSET;
 
 /// The box fill against [`Tone::Quaternary`] (upstream's box sits 4
 /// levels off its surface in either appearance: 232 on 236, 251 on 255,
@@ -128,14 +127,13 @@ pub fn label_text<'a>(label: String) -> cosmic::widget::Text<'a, cosmic::Theme> 
         .class(Tone::Primary.text(Backdrop::Plain))
 }
 
-/// A section footer: secondary body text against the trailing edge, with
+/// A section footer: secondary body text under its box's labels, with
 /// the gaps that separate it from its box and from the next one.
 pub fn footer<'a, M: 'a>(text: String) -> Element<'a, M> {
     container(
         cosmic::widget::text(text)
             .wrapping(Wrapping::Word)
             .width(Length::Fill)
-            .align_x(cosmic::iced::alignment::Horizontal::Right)
             .class(Tone::Secondary.text(Backdrop::Plain)),
     )
     .padding([0.0, 0.0, FOOTER_BOTTOM, FOOTER_LEADING])
