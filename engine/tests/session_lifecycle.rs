@@ -482,12 +482,10 @@ async fn cancelled_turn_ends_cleanly() {
     // the busy attempt announces itself, then exits almost immediately;
     // the dance goes quiet for the 2 s retry wait
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        match tokio::time::timeout_at(deadline, handle.events.recv()).await {
-            Ok(Some(EngineEvent::Started { .. })) => break,
-            Ok(other) => panic!("expected Started first: {other:?}"),
-            Err(_) => panic!("Started never arrived"),
-        }
+    match tokio::time::timeout_at(deadline, handle.events.recv()).await {
+        Ok(Some(EngineEvent::Started { .. })) => {}
+        Ok(other) => panic!("expected Started first: {other:?}"),
+        Err(_) => panic!("Started never arrived"),
     }
     tokio::time::sleep(Duration::from_millis(250)).await;
     handle.cancel();
@@ -568,19 +566,16 @@ async fn send_cancel_resend_then_reap() {
     let mut handle = session.send(&root, &request);
     {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            match tokio::time::timeout_at(deadline, handle.events.recv()).await {
-                Ok(Some(EngineEvent::Started { session_id })) => {
-                    assert_eq!(
-                        session_id.as_deref(),
-                        Some(BUSY_SID),
-                        "the busy attempt starts"
-                    );
-                    break;
-                }
-                Ok(other) => panic!("expected the busy attempt's Started first: {other:?}"),
-                Err(_) => panic!("Started never arrived"),
+        match tokio::time::timeout_at(deadline, handle.events.recv()).await {
+            Ok(Some(EngineEvent::Started { session_id })) => {
+                assert_eq!(
+                    session_id.as_deref(),
+                    Some(BUSY_SID),
+                    "the busy attempt starts"
+                );
             }
+            Ok(other) => panic!("expected the busy attempt's Started first: {other:?}"),
+            Err(_) => panic!("Started never arrived"),
         }
     }
     tokio::time::sleep(Duration::from_millis(250)).await;

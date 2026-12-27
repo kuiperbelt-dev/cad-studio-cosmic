@@ -453,15 +453,17 @@ impl Application for CadStudio {
                 if sheet_up(self) {
                     return listen;
                 }
-                match self.windows.get(&id) {
-                    Some(WindowKind::Project(project)) if project.has_draft() => Task::batch([
-                        listen,
-                        crate::chat_view::ChatPane::focus_input()
-                            .map(move |m| Message::Project(id, project::Message::Chat(m)))
-                            .map(Action::App),
-                    ]),
-                    _ => listen,
+                let draft =
+                    matches!(self.windows.get(&id), Some(WindowKind::Project(p)) if p.has_draft());
+                if !draft {
+                    return listen;
                 }
+                Task::batch([
+                    listen,
+                    crate::chat_view::ChatPane::focus_input()
+                        .map(move |m| Message::Project(id, project::Message::Chat(m)))
+                        .map(Action::App),
+                ])
             }
             Message::WindowClosed(id) => self.window_closed(id),
             Message::QuitConfirmed => self.quit(),
