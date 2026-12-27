@@ -588,3 +588,4 @@ open-store = COSMIC Store öffnen
 connection-lost = Die Internetverbindung ist abgebrochen. Prüfe sie und drücke dann „Erneut versuchen“.
 download-refused = Der Download-Server hat eine Datei verweigert. Warte etwas und drücke dann „Erneut versuchen“.
 try-again = Erneut versuchen
+download-silent = Seit 30 Sekunden ist nichts angekommen. Prüfe deine Internetverbindung oder drücke „Erneut versuchen“.

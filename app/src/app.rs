@@ -30,7 +30,7 @@ use engine::agent::locator::{self, AgentKind};
 use engine::agent::session::{EngineEvent, TurnOutcome};
 use engine::project::store;
 use engine::python::env::{
-    EnvEvent, EnvHandle, EnvState, check, command_probe, reinstall, streaming_spawn, venv_dir,
+    EnvEvent, EnvFailure, EnvHandle, EnvState, check, command_probe, reinstall, streaming_spawn, venv_dir,
 };
 use engine::python::uv::OwnUv;
 use engine::slicer_apps::{self, SlicerApp};
@@ -1143,16 +1143,11 @@ impl CadStudio {
             // PythonSetupSheet.swift:78) — the production seams drive it
             sheets::PythonMessage::Install => {
                 if !matches!(self.python.state.state, EnvState::Installing) {
-                    self.python.state.begin_installing();
-                    self.sync_python_state();
-                    return python_events(reinstall(
-                        &venv_dir(),
-                        &streaming_spawn(),
-                        &command_probe(),
-                        OwnUv::pinned().as_ref(),
-                    ));
+                    return self.start_install();
                 }
             }
+            sheets::PythonMessage::Cancel => self.stop_install(false),
+            sheets::PythonMessage::Retry => self.stop_install(true),
             sheets::PythonMessage::ToggleLog => self.python.shows_log = !self.python.shows_log,
             sheets::PythonMessage::Event(event) => {
                 // which driver spoke: only a check kick ever leaves
@@ -1160,6 +1155,14 @@ impl CadStudio {
                 let from_check = matches!(self.python.state.state, EnvState::Checking);
                 let terminal = matches!(event, EnvEvent::Finished(_));
                 self.python.state.apply(&event);
+                if terminal {
+                    self.python.cancel = None;
+                    if std::mem::take(&mut self.python.restart)
+                        && matches!(event, EnvEvent::Finished(Err(EnvFailure::Canceled)))
+                    {
+                        return self.start_install();
+                    }
+                }
                 self.sync_python_state();
                 // upstream check()'s presentation (PythonEnvironment.swift:38,
                 // 45): a failed or missing CHECK terminal presents the
@@ -1177,6 +1180,26 @@ impl CadStudio {
             }
         }
         Task::none()
+    }
+
+    fn start_install(&mut self) -> Task<Action<Message>> {
+        self.python.state.begin_installing();
+        self.sync_python_state();
+        let handle = reinstall(
+            &venv_dir(),
+            &streaming_spawn(),
+            &command_probe(),
+            OwnUv::pinned().as_ref(),
+        );
+        self.python.cancel = Some(handle.cancel.clone());
+        python_events(handle)
+    }
+
+    fn stop_install(&mut self, restart: bool) {
+        if let Some(cancel) = &self.python.cancel {
+            self.python.restart = restart;
+            cancel.notify_one();
+        }
     }
 
     /// Push the python state into every open project's bridge (upstream's
@@ -2300,15 +2323,15 @@ fn python_events(handle: EnvHandle) -> Task<Action<Message>> {
     Task::stream(cosmic::iced::stream::channel(
         16,
         move |mut output: cosmic::iced::futures::channel::mpsc::Sender<Message>| async move {
-            let EnvHandle { mut events } = handle;
+            let EnvHandle { mut events, .. } = handle;
             while let Some(event) = events.recv().await {
                 // the terminal must land: a dropped Finished would leave
                 // the sheet stuck Installing, so it sends awaited
                 // (backpressure, the Sink trait) where the streaming body
                 // merely tries
-                let terminal = matches!(event, EnvEvent::Finished(_));
+                let must_land = matches!(event, EnvEvent::Finished(_) | EnvEvent::Silent(_));
                 let message = Message::PythonSheet(sheets::PythonMessage::Event(event));
-                if terminal {
+                if must_land {
                     let _ = output.send(message).await;
                 } else {
                     let _ = output.try_send(message);

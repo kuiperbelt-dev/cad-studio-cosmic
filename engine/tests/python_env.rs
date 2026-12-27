@@ -474,3 +474,56 @@ async fn a_failed_download_names_its_reason() {
         );
     }
 }
+
+/// Whether `pid` is still running (a zombie is not).
+fn running(pid: &str) -> bool {
+    std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()))
+        .is_ok_and(|stat| !stat.rsplit(") ").next().is_some_and(|s| s.starts_with('Z')))
+}
+
+/// A uv that writes half an environment, starts a helper of its own and
+/// then hears nothing: it is reported silent, and Cancel ends all of it.
+#[tokio::test]
+async fn a_silent_install_is_reported_and_cancel_leaves_nothing() {
+    let dir = venv();
+    let root = dir.parent().unwrap().join(format!("silent-{}", uuid::Uuid::new_v4()));
+    let pids = root.join("pids");
+    let venv = root.join("venv");
+    let (spawn, _) = scripted_spawn(
+        &root,
+        &format!(
+            "mkdir -p '{0}/bin'\nsleep 60 &\necho \"$$ $!\" > '{1}'\nwait\n",
+            venv.display(),
+            pids.display()
+        ),
+    );
+    let probe: env::Probe = Arc::new(|_, _| Some((0, "uv 0.5".to_string())));
+    let mut handle = env::install_quiet_after(
+        std::time::Duration::from_millis(400),
+        &venv,
+        &spawn,
+        &probe,
+        None,
+    );
+    let started = std::time::Instant::now();
+    loop {
+        match handle.events.try_recv().ok() {
+            Some(EnvEvent::Silent(true)) => break,
+            Some(EnvEvent::Finished(outcome)) => panic!("ended early: {outcome:?}"),
+            _ => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+        }
+        assert!(started.elapsed().as_secs() < 5, "never reported silent");
+    }
+    let pids = std::fs::read_to_string(&pids).unwrap();
+    assert!(pids.split_whitespace().all(running), "{pids}");
+
+    handle.cancel.notify_one();
+    let events = drain(handle).await;
+    assert_eq!(
+        events.last(),
+        Some(&EnvEvent::Finished(Err(EnvFailure::Canceled)))
+    );
+    assert!(!venv.exists(), "half an environment was left");
+    assert!(!pids.split_whitespace().any(running), "still running: {pids}");
+    let _ = std::fs::remove_dir_all(&root);
+}

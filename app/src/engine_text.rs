@@ -56,7 +56,7 @@ pub fn install_error(error: &InstallError) -> String {
 /// `Missing` has none upstream.
 pub fn env_failure(failure: &EnvFailure) -> String {
     match failure {
-        EnvFailure::Missing => String::new(),
+        EnvFailure::Missing | EnvFailure::Canceled => String::new(),
         EnvFailure::CheckFailed => {
             fl!("l-ambiente-python-esiste-ma-build123d-o-matplotlib-non-si-importano")
         }

@@ -275,6 +275,42 @@ pub fn finish_off(pids: &[u32], grace: Duration) {
     }
 }
 
+/// `pid` and every process below it.
+pub fn tree(pid: u32) -> Vec<u32> {
+    let parents: Vec<(u32, u32)> = fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
+        .filter_map(|child| {
+            let stat = fs::read_to_string(format!("/proc/{child}/stat")).ok()?;
+            let parent = stat.rsplit(") ").next()?.split(' ').nth(1)?.parse().ok()?;
+            Some((child, parent))
+        })
+        .collect();
+    let mut pids = vec![pid];
+    let mut next = 0;
+    while next < pids.len() {
+        let parent = pids[next];
+        pids.extend(parents.iter().filter(|(_, p)| *p == parent).map(|(c, _)| *c));
+        next += 1;
+    }
+    pids
+}
+
+/// Bytes `pid` and the processes below it have written, the finished ones
+/// included.
+pub fn bytes_written(pid: u32) -> u64 {
+    tree(pid)
+        .into_iter()
+        .filter_map(|pid| fs::read_to_string(format!("/proc/{pid}/io")).ok())
+        .filter_map(|io| {
+            let line = io.lines().find_map(|line| line.strip_prefix("wchar: "))?;
+            line.parse::<u64>().ok()
+        })
+        .sum()
+}
+
 /// [`terminate_all`] against an explicit registry file.
 pub fn terminate_all_at(path: &Path) -> Vec<u32> {
     let me = std::process::id();

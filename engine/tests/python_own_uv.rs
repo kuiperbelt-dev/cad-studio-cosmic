@@ -422,6 +422,7 @@ async fn real_download() {
         match handle.events.recv().await.expect("the install ended early") {
             EnvEvent::Log(line) => println!("{line:?}"),
             EnvEvent::Progress { .. } => {}
+            EnvEvent::Silent(_) => {}
             EnvEvent::Finished(outcome) => break outcome,
         }
     };

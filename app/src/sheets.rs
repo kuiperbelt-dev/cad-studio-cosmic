@@ -582,6 +582,10 @@ pub enum PythonMessage {
     Close,
     /// "Installa": reinstall (the button's action, PythonSetupSheet.swift:78).
     Install,
+    /// Stop the install that is running.
+    Cancel,
+    /// Stop it and start again, offered when nothing arrives.
+    Retry,
     /// The "Mostra dettagli" disclosure.
     ToggleLog,
     /// One driver event, in arrival order.
@@ -598,6 +602,8 @@ pub struct SetupSheetState {
     pub log: String,
     pub progress: f64,
     pub step: String,
+    /// A download has sent nothing for a while.
+    pub silent: bool,
 }
 
 impl SetupSheetState {
@@ -607,6 +613,7 @@ impl SetupSheetState {
             log: String::new(),
             progress: 0.0,
             step: String::new(),
+            silent: false,
         }
     }
 
@@ -626,12 +633,18 @@ impl SetupSheetState {
                 self.progress = *value;
                 self.step = crate::engine_text::env_step(*step);
             }
+            EnvEvent::Silent(silent) => self.silent = *silent,
             EnvEvent::Finished(Ok(ready)) => {
                 self.state = EnvState::Ready {
                     build123d_version: ready.build123d_version.clone(),
                 };
             }
             EnvEvent::Finished(Err(EnvFailure::Missing)) => self.state = EnvState::Missing,
+            EnvEvent::Finished(Err(EnvFailure::Canceled)) => {
+                self.state = EnvState::Missing;
+                self.progress = 0.0;
+                self.step.clear();
+            }
             EnvEvent::Finished(Err(failure)) => {
                 self.state = EnvState::Failed(crate::engine_text::env_failure(failure));
             }
@@ -655,6 +668,7 @@ impl SetupSheetState {
         self.log.clear();
         self.progress = 0.0;
         self.step.clear();
+        self.silent = false;
     }
 }
 
@@ -710,6 +724,10 @@ pub struct PythonSetup {
     pub state: SetupSheetState,
     pub shows_log: bool,
     pub presented: bool,
+    /// Stops the install that is running.
+    pub cancel: Option<std::sync::Arc<tokio::sync::Notify>>,
+    /// Start another install when the stopped one is gone.
+    pub restart: bool,
 }
 
 /// PythonSetupSheet (PythonSetupSheet.swift:7-59): the app-icon head with
@@ -757,6 +775,11 @@ pub fn view_python_setup(sheet: &PythonSetup) -> Element<'_, PythonMessage> {
                 .push(callout(message.clone()).class(Tone::Danger.text(Backdrop::Plain))),
         );
     }
+    if installing && state.silent {
+        stack = stack.push(
+            callout(fl!("download-silent")).class(Tone::Danger.text(Backdrop::Plain)),
+        );
+    }
     // the disclosure (upstream DisclosureGroup at `.callout`): a chevron
     // and the primary label toggle the mono log; the label stays
     // "Show Details" either way
@@ -792,15 +815,32 @@ pub fn view_python_setup(sheet: &PythonSetup) -> Element<'_, PythonMessage> {
     let actions = Row::new()
         .spacing(ui::button::ACTION_GAP)
         .push(Space::new().width(Length::Fill))
-        .push(python_buttons(&state.state));
+        .push(python_buttons(state));
     scrolling_card(stack, actions)
 }
 
 /// The button row for one state (PythonSetupSheet.swift:61-82): the busy
 /// button carries no press handler, matching upstream's `.disabled(true)`.
-fn python_buttons(state: &EnvState) -> Element<'static, PythonMessage> {
+fn python_buttons(sheet: &SetupSheetState) -> Element<'static, PythonMessage> {
+    let state = &sheet.state;
     match buttons(state) {
         SetupButtons::Done => push_as(PushRole::Default, fl!("fine"), Some(PythonMessage::Close)),
+        SetupButtons::Busy if matches!(state, EnvState::Installing) => Row::new()
+            .spacing(ui::button::ACTION_GAP)
+            .push(ui::button::push(
+                fl!("annulla"),
+                Some(PythonMessage::Cancel),
+            ))
+            .push(if sheet.silent {
+                push_as(
+                    PushRole::Default,
+                    fl!("try-again"),
+                    Some(PythonMessage::Retry),
+                )
+            } else {
+                ui::button::push(fl!("installazione-in-corso"), None)
+            })
+            .into(),
         SetupButtons::Busy => ui::button::push(fl!("installazione-in-corso"), None),
         SetupButtons::LaterAndInstall => Row::new()
             .spacing(ui::button::ACTION_GAP)

@@ -203,3 +203,19 @@ fn a_lost_connection_is_said_in_plain_words_with_the_button_to_press() {
     assert_eq!(app::sheets::install_label(&sheet.state), "Try Again");
     assert_eq!(app::sheets::install_label(&EnvState::Missing), "Install");
 }
+
+#[test]
+fn a_canceled_install_offers_install_again_with_an_empty_bar() {
+    let mut sheet = SetupSheetState::new();
+    sheet.begin_installing();
+    sheet.apply(&EnvEvent::Progress {
+        value: 0.25,
+        step: EnvStep::InstallingPackages,
+    });
+    sheet.apply(&EnvEvent::Silent(true));
+    assert!(sheet.silent);
+    sheet.apply(&EnvEvent::Finished(Err(EnvFailure::Canceled)));
+    assert_eq!((sheet.state.clone(), sheet.progress), (EnvState::Missing, 0.0));
+    sheet.begin_installing();
+    assert!(!sheet.silent);
+}

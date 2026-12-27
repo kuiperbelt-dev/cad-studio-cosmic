@@ -588,3 +588,4 @@ open-store = Open COSMIC Store
 connection-lost = The internet connection was lost. Check it, then press Try Again.
 download-refused = The download server refused a file. Wait a while, then press Try Again.
 try-again = Try Again
+download-silent = Nothing has arrived for 30 seconds. Check your internet connection, or press Try Again.
