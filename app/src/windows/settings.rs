@@ -415,7 +415,7 @@ impl SettingsState {
             }
             Message::Effort(effort) => self.effort = *effort,
             Message::RestrictedBash(on) => self.restricted_bash = *on,
-            Message::PythonCheck | Message::PythonReinstall => {}
+            Message::PythonCheck | Message::PythonCheckCancel | Message::PythonReinstall => {}
             Message::Verify(kind) => self.locate[engine_index(*kind)].begin(),
             Message::Located(kind, found) => {
                 self.locate[engine_index(*kind)].resolve(found.clone())
@@ -472,6 +472,8 @@ pub enum Message {
     /// (SettingsView.swift:198-200). The port's manual retry for a failed
     /// startup check (the failed-venv-check-no-retry follow-up's close).
     PythonCheck,
+    /// Stop the check that was asked for.
+    PythonCheckCancel,
     /// The Python tab's Reinstalla… — presents the setup sheet over the
     /// project windows and kicks the reinstall
     /// (SettingsView.swift:201-204).
@@ -490,6 +492,7 @@ pub fn persists(message: &Message) -> bool {
         Message::Tab(_)
         | Message::ChooseLocation(_)
         | Message::PythonCheck
+        | Message::PythonCheckCancel
         | Message::PythonReinstall
         | Message::Verify(_)
         | Message::AcpChecked(_)
@@ -522,6 +525,7 @@ pub fn stage(message: &Message, settings: &mut Settings) {
         Message::Tab(_)
         | Message::ChooseLocation(_)
         | Message::PythonCheck
+        | Message::PythonCheckCancel
         | Message::PythonReinstall
         | Message::Verify(_)
         | Message::AcpChecked(_)
@@ -576,7 +580,11 @@ pub fn stage(message: &Message, settings: &mut Settings) {
 /// then the selected tab's grouped Form. `python` is the app's shared
 /// environment state — the Advanced tab renders it, the app's drivers own
 /// it.
-pub fn view<'a>(state: &'a SettingsState, python: &EnvState) -> Element<'a, Message> {
+pub fn view<'a>(
+    state: &'a SettingsState,
+    python: &EnvState,
+    cancelable: bool,
+) -> Element<'a, Message> {
     let mut tabs = Row::new().spacing(TAB_GAP).align_y(Alignment::Center);
     for tab in Tab::ALL {
         tabs = tabs.push(tab_item(tab, state.tab == tab));
@@ -585,7 +593,7 @@ pub fn view<'a>(state: &'a SettingsState, python: &EnvState) -> Element<'a, Mess
         Tab::General => view_general(state),
         Tab::Agent => view_agent(state),
         Tab::Advanced => {
-            let mut parts = view_python(python);
+            let mut parts = view_python(python, cancelable);
             parts.extend(view_advanced(state));
             parts
         }
@@ -961,7 +969,7 @@ fn engine_section(state: &SettingsState) -> Element<'_, Message> {
 /// Python (SettingsView.swift:171-215): interpreter path, build123d by
 /// environment state, Verifica + Reinstalla… (disabled while installing,
 /// :206), the packages footer.
-fn view_python(python: &EnvState) -> Vec<Element<'static, Message>> {
+fn view_python(python: &EnvState, cancelable: bool) -> Vec<Element<'static, Message>> {
     let home = std::env::var("HOME").unwrap_or_default();
     let build123d: Element<'_, Message> = match python {
         EnvState::Ready { build123d_version } => value_text(build123d_version.clone())
@@ -981,13 +989,17 @@ fn view_python(python: &EnvState) -> Vec<Element<'static, Message>> {
     let actions = Row::new()
         .spacing(8)
         .push(Space::new().width(Length::Fill))
-        .push(ui::button::push(
-            fl!("verifica"),
-            (!installing).then_some(Message::PythonCheck),
-        ))
+        .push(if cancelable {
+            ui::button::push(fl!("annulla"), Some(Message::PythonCheckCancel))
+        } else {
+            ui::button::push(
+                fl!("verifica"),
+                (!installing).then_some(Message::PythonCheck),
+            )
+        })
         .push(ui::button::push(
             fl!("reinstalla"),
-            (!installing).then_some(Message::PythonReinstall),
+            (!installing && !cancelable).then_some(Message::PythonReinstall),
         ));
     vec![
         form::section(vec![
@@ -1598,12 +1610,12 @@ mod tests {
         let mut state = SettingsState::new(&Settings::default());
         for tab in Tab::ALL {
             state.update(&Message::Tab(tab));
-            let _ = view(&state, &EnvState::Unknown);
+            let _ = view(&state, &EnvState::Unknown, false);
         }
         // Agente under both engines, with a located and a missing row
         state.update(&Message::Engine(AgentKind::Codex));
         state.update(&Message::Located(AgentKind::Codex, None));
-        let _ = view(&state, &EnvState::Unknown);
+        let _ = view(&state, &EnvState::Unknown, false);
         state.update(&Message::Engine(AgentKind::Claude));
         state.update(&Message::Located(
             AgentKind::Claude,
@@ -1612,9 +1624,9 @@ mod tests {
                 version: "2.0".into(),
             }),
         ));
-        let _ = view(&state, &EnvState::Unknown);
+        let _ = view(&state, &EnvState::Unknown, false);
         state.update(&Message::Verify(AgentKind::Claude));
-        let _ = view(&state, &EnvState::Unknown);
+        let _ = view(&state, &EnvState::Unknown, false);
 
         // Advanced over every environment state
         state.update(&Message::Tab(Tab::Advanced));
@@ -1628,15 +1640,16 @@ mod tests {
                 build123d_version: "0.8.1".into(),
             },
         ] {
-            let _ = view(&state, &python);
+            let _ = view(&state, &python, false);
+            let _ = view(&state, &python, true);
         }
 
         // Avanzate at both picker positions
         state.update(&Message::Tab(Tab::Advanced));
         state.update(&Message::Streaming(true));
-        let _ = view(&state, &EnvState::Unknown);
+        let _ = view(&state, &EnvState::Unknown, false);
         state.update(&Message::Streaming(false));
-        let _ = view(&state, &EnvState::Unknown);
+        let _ = view(&state, &EnvState::Unknown, false);
     }
 
     /// The interpreter line shows the venv's python under `~`, not the

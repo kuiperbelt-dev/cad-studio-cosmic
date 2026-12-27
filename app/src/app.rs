@@ -663,7 +663,11 @@ impl Application for CadStudio {
             // (ProjectWindow.swift:59-68), so the settings and About
             // windows carry no sheets of their own.
             Some(WindowKind::Settings(state)) => {
-                let body = settings::view(state, &self.python.state.state)
+                let body = settings::view(
+                    state,
+                    &self.python.state.state,
+                    self.python.before_check.is_some(),
+                )
                     .map(move |m| Message::Settings(id, m));
                 let question = (self.close_asked == Some(id) || self.quit_asked == Some(id))
                     .then(|| match self.close_asked {
@@ -1185,6 +1189,15 @@ impl CadStudio {
                 self.python.state.apply(&event);
                 if terminal {
                     self.python.cancel = None;
+                    let before = self.python.before_check.take();
+                    if from_check && matches!(event, EnvEvent::Finished(Err(EnvFailure::Canceled)))
+                    {
+                        if let Some(before) = before {
+                            self.python.state.state = before;
+                        }
+                        self.sync_python_state();
+                        return Task::none();
+                    }
                     // an install leaves another environment to count
                     if !from_check {
                         choose_venv();
@@ -1535,8 +1548,20 @@ impl CadStudio {
             // over the project windows exactly like the startup one
             // (PythonEnvironment.swift:38,45 — every check presents).
             settings::Message::PythonCheck => {
+                // a second press while one runs keeps the state from before
+                if self.python.before_check.is_none() {
+                    self.python.before_check = Some(self.python.state.state.clone());
+                }
                 self.python.state.begin_checking();
-                python_events(check(&choose_venv(), &streaming_spawn()))
+                let handle = check(&choose_venv(), &streaming_spawn());
+                self.python.cancel = Some(handle.cancel.clone());
+                python_events(handle)
+            }
+            settings::Message::PythonCheckCancel => {
+                if self.python.before_check.is_some() {
+                    self.stop_install(false);
+                }
+                Task::none()
             }
             // Reinstalla…: the sheet over the project windows + the
             // reinstall kick (SettingsView.swift:201-204 — upstream sets
@@ -4047,6 +4072,32 @@ mod shell_behavior {
             settings::Message::Model(AgentKind::Claude, "opus".to_string()),
         ));
         assert_eq!(settings_state(&f, id).models[0], "opus", "a saved one is");
+    }
+
+    /// A canceled Verify leaves the state it found, and puts no sheet up.
+    #[tokio::test]
+    async fn a_canceled_verify_leaves_the_state_it_found() {
+        let mut f = fixture();
+        let id = open_settings_window(&mut f);
+        let found = EnvState::Ready {
+            build123d_version: "0.8.1".into(),
+        };
+        f.app.python.state.state = found.clone();
+        for message in [
+            settings::Message::PythonCheck,
+            settings::Message::PythonCheck,
+            settings::Message::PythonCheckCancel,
+        ] {
+            let _ = f.app.update(Message::Settings(id, message));
+        }
+        let _ = f
+            .app
+            .update(Message::PythonSheet(sheets::PythonMessage::Event(
+                EnvEvent::Finished(Err(EnvFailure::Canceled)),
+            )));
+        assert_eq!(f.app.python.state.state, found);
+        assert!(!f.app.python.presented);
+        assert!(f.app.python.before_check.is_none());
     }
 
     /// Verifica after a failed environment check starts a new check.

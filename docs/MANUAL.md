@@ -403,7 +403,7 @@ For **Other** the tab has the preset, the command (for **Custom command**) and *
 
 ### Advanced
 
-The top box shows the Python that builds the models and its build123d version. **Check** tests it.
+The top box shows the Python that builds the models and its build123d version. **Check** tests it and can be canceled.
 **Reinstall…** deletes it and installs it again.
 
 | Setting | Default | What it does |

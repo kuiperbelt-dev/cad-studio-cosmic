@@ -803,6 +803,9 @@ pub struct PythonSetup {
     pub cancel: Option<std::sync::Arc<tokio::sync::Notify>>,
     /// Start another install when the stopped one is gone.
     pub restart: bool,
+    /// While a check that was asked for runs: the state to go back to when
+    /// it is canceled.
+    pub before_check: Option<EnvState>,
 }
 
 /// PythonSetupSheet (PythonSetupSheet.swift:7-59): the app-icon head with

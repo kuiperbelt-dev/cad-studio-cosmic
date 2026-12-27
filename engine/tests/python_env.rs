@@ -219,6 +219,44 @@ async fn check_missing_interpreter_reports_missing() {
 }
 
 #[tokio::test]
+async fn a_canceled_check_ends_its_program_and_removes_nothing() {
+    let dir = venv();
+    let root = dir
+        .parent()
+        .unwrap()
+        .join(format!("check-{}", uuid::Uuid::new_v4()));
+    let venv = root.join("venv");
+    std::fs::create_dir_all(venv.join("bin")).unwrap();
+    std::fs::write(venv.join("bin/python"), "").unwrap();
+    make_executable(&venv.join("bin/python"));
+    let pids = root.join("pids");
+    let (spawn, _) = scripted_spawn(
+        &root,
+        &format!("sleep 60 &\necho \"$$ $!\" > '{}'\nwait\n", pids.display()),
+    );
+    let handle = env::check(&venv, &spawn);
+    let started = std::time::Instant::now();
+    while std::fs::read_to_string(&pids).map_or(true, |text| !text.ends_with('\n')) {
+        assert!(started.elapsed().as_secs() < 5, "the check never ran");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let pids = std::fs::read_to_string(&pids).unwrap();
+
+    handle.cancel.notify_one();
+    let events = drain(handle).await;
+    assert_eq!(
+        events.last(),
+        Some(&EnvEvent::Finished(Err(EnvFailure::Canceled)))
+    );
+    assert!(venv.join("bin/python").exists(), "the environment was touched");
+    assert!(
+        !pids.split_whitespace().any(running),
+        "still running: {pids}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn check_success_sets_shared_versions() {
     let _cell = CELL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = venv();
