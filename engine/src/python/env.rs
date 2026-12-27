@@ -503,7 +503,11 @@ pub fn install_quiet_after(
                     own.clear_partial();
                 }
                 let dir = dir.clone();
-                let _ = tokio::task::spawn_blocking(move || fs::remove_dir_all(dir)).await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = fs::remove_file(unfinished(&dir));
+                    fs::remove_dir_all(dir)
+                })
+                .await;
                 Err(EnvFailure::Canceled)
             }
             () = activity.watch(quiet, &events) => unreachable!("the watch never ends"),

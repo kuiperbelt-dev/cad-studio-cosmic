@@ -529,6 +529,7 @@ async fn a_silent_install_is_reported_and_cancel_leaves_nothing() {
         Some(&EnvEvent::Finished(Err(EnvFailure::Canceled)))
     );
     assert!(!venv.exists(), "half an environment was left");
+    assert!(!venv.with_extension("installing").exists());
     assert!(
         !pids.split_whitespace().any(running),
         "still running: {pids}"
