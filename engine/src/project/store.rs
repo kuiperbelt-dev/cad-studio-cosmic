@@ -291,6 +291,10 @@ pub fn load_chat(project_root: &Path) -> Result<Vec<ChatMessage>, ProjectStoreEr
 pub fn keep_unreadable_files(project_root: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
     let damaged = |error: Option<ProjectStoreError>, path: PathBuf| match error {
         Some(ProjectStoreError::Json(_)) => move_aside(&path),
+        // bytes that are not text are damage too
+        Some(ProjectStoreError::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData => {
+            move_aside(&path)
+        }
         _ => None,
     };
     let metadata = damaged(
