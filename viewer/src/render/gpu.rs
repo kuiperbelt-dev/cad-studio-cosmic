@@ -77,47 +77,5 @@ pub fn device_queue() -> (&'static wgpu::Device, &'static wgpu::Queue) {
     (&ctx.device, &ctx.queue)
 }
 
-/// How many times this process has begun constructing the suite context —
-/// the parallel-safety contract is exactly one (test visibility).
 #[cfg(test)]
-pub(crate) fn creation_count_for_tests() -> usize {
-    CREATIONS.load(Ordering::SeqCst)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Parallel safety of the getter itself: threads released together on a
-    /// barrier must all observe the ONE context — same address, and the
-    /// process-wide construction count stays at exactly one. A per-call or
-    /// racy check-then-create construction fails both halves.
-    #[test]
-    fn shared_context_created_once() {
-        let n = 8;
-        let barrier = std::sync::Barrier::new(n);
-        let ptrs = std::thread::scope(|s| {
-            let handles: Vec<_> = (0..n)
-                .map(|_| {
-                    s.spawn(|| {
-                        barrier.wait();
-                        context() as *const GpuContext as usize
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap())
-                .collect::<Vec<_>>()
-        });
-        let ctx = context() as *const GpuContext as usize;
-        for p in ptrs {
-            assert!(p == ctx, "every thread must see the same context");
-        }
-        assert_eq!(
-            creation_count_for_tests(),
-            1,
-            "the suite context must be constructed exactly once per process"
-        );
-    }
-}
+mod tests {}

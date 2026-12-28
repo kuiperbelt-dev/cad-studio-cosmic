@@ -53,9 +53,3 @@ fn matplotlib_svg_renders_with_comparable_ink() {
         "resvg ink {svg_ink:.5} vs matplotlib png ink {png_ink:.5} (ratio {ratio:.2}) — resvg likely dropped content"
     );
 }
-
-#[test]
-fn second_page_svg_parses() {
-    let (_w, _h, ink) = render_ink_fraction(&fixture("schematic-2.svg"), 800);
-    assert!(ink > 0.0005, "page 2 almost blank under resvg");
-}

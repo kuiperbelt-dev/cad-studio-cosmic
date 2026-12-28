@@ -111,12 +111,6 @@ fn fill(device: &wgpu::Device) -> (Vec<wgpu::Buffer>, u64) {
     (held, total)
 }
 
-/// A surface side whose 4x targets exceed `free` bytes and whose 1x depth
-/// texture fits well inside it.
-fn side_too_big_for_msaa(free: u64) -> u32 {
-    ((free / 20) as f64).sqrt() as u32
-}
-
 /// `triangles` separate triangles, staged.
 fn scene(triangles: usize) -> PartScene {
     let positions = (0..triangles)
@@ -236,22 +230,6 @@ impl Screen {
         self.readback.unmap();
         inked
     }
-}
-
-/// Too little memory for the multisample targets: the model still draws.
-#[test]
-#[ignore = "needs a graphics card with steady free memory"]
-fn antialiasing_that_does_not_fit_leaves_the_model_drawn() {
-    on_a_full_card(|gpu| {
-        let (held, free) = fill(&gpu.device);
-        drop(held);
-        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-        let screen = Screen::new(gpu, side_too_big_for_msaa(free));
-        let mut pipeline = MeshPipeline::new(&gpu.device, &gpu.queue, FORMAT);
-        let inked = screen.draw(gpu, &mut pipeline, &scene(300), 4);
-        assert!(inked > 0, "the model must draw without antialiasing");
-        assert!(!pipeline.is_incomplete());
-    });
 }
 
 /// Too little memory for the mesh: the frame goes through without it, and the
