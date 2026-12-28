@@ -76,7 +76,7 @@ impl SettingsStore {
 /// Whether this process has already reported an unreadable settings file.
 static REFUSAL_LOGGED: AtomicBool = AtomicBool::new(false);
 
-fn log(line: &str) {
+pub(crate) fn log(line: &str) {
     let now = OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .unwrap_or_default();

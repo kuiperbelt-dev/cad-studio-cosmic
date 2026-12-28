@@ -2,6 +2,7 @@
 
 ## 1.4.2 (not released yet)
 
+- Messages in plain words.
 - In a narrow drawing pane, Open in Viewer is an icon and is no longer cut off.
 - CAD Studio has a new icon and the ID dev.kuiperbelt.CadStudio. Settings, recent projects, window state and a pin in the dock stay. In the Flatpak, the Python setup stays too.
 - The first setup has a Cancel button. When a download sends nothing for 30 seconds it says so and offers Try Again.

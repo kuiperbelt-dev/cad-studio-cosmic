@@ -49,7 +49,7 @@ pub fn install_error(error: &InstallError) -> String {
         InstallError::PythonDownloadsOff => fl!("python-downloads-off"),
         InstallError::DiskFull => fl!("disk-full"),
         InstallError::SaveFailed { error } => fl!("download-not-saved", error = error.as_str()),
-        InstallError::SpawnFailed { command, error } => format!("{command}: {error}"),
+        InstallError::SpawnFailed { .. } => fl!("setup-not-started"),
     }
 }
 
@@ -61,10 +61,7 @@ pub fn env_failure(failure: &EnvFailure) -> String {
         EnvFailure::CheckFailed => {
             fl!("l-ambiente-python-esiste-ma-build123d-o-matplotlib-non-si-importano")
         }
-        EnvFailure::Build123dTooNew { version } => fl!(
-            "python-environment-build123d-too-new",
-            version = version.as_str()
-        ),
+        EnvFailure::Build123dTooNew { .. } => fl!("python-environment-build123d-too-new"),
         EnvFailure::InstallFailed(error) => install_error(error),
         EnvFailure::HostUnavailable(message) => message.clone(),
     }
@@ -77,6 +74,10 @@ pub fn env_log(line: &EnvLog) -> String {
         EnvLog::Step(step) => env_step(*step),
         EnvLog::FoundPython { version, path } => {
             fl!("trovato-in", version = version, path = path.display())
+        }
+        // the install log is where the program and the system's reason are read
+        EnvLog::Failure(InstallError::SpawnFailed { command, error }) => {
+            format!("{command}: {error}")
         }
         EnvLog::Failure(error) => install_error(error),
     }
@@ -201,7 +202,7 @@ mod tests {
             env_failure(&EnvFailure::Build123dTooNew {
                 version: "0.15.0".into()
             }),
-            "The Python environment has build123d 0.15.0, which CAD Studio can’t use yet. Install it again to get a version that works."
+            "The modeling tools are too new for CAD Studio. Install them again."
         );
         assert_eq!(
             env_failure(&EnvFailure::HostUnavailable("grant it".into())),
@@ -214,6 +215,12 @@ mod tests {
             }),
             "Found Python 3.12.4 at /usr/bin/python3.12"
         );
+        let spawn = InstallError::SpawnFailed {
+            command: "uv".into(),
+            error: "Permission denied".into(),
+        };
+        assert_eq!(install_error(&spawn), "The setup could not start.");
+        assert_eq!(env_log(&EnvLog::Failure(spawn)), "uv: Permission denied");
         assert_eq!(tool_title(&ToolAction::WriteFile.into()), "Writing a file");
     }
 
@@ -255,7 +262,7 @@ mod tests {
         }
         assert_eq!(
             rendered[0],
-            "Neither uv nor Python 3.10–3.13 was found. Install uv, or Python 3.12 with the venv module, and try again."
+            "The modeling tools need Python 3.10 to 3.13, and none was found. Install one, such as Python 3.12 with its “venv” package, then press Try Again."
         );
     }
 

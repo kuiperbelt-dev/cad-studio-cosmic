@@ -114,7 +114,7 @@ async fn work_done_after_a_cut_off_turn_survives_the_next_open() {
     let _bridge = open(&root);
     assert_eq!(script(&root).as_deref(), Some("wall = 5\nheight = 50\n"));
     let last = load_chat(&root).unwrap().pop().unwrap();
-    assert!(last.text.contains("left as it is"), "{}", last.text);
+    assert!(last.text.contains("so it was kept"), "{}", last.text);
 }
 
 #[tokio::test]
