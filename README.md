@@ -1,4 +1,4 @@
-<img src="https://kuiperbelt.dev/img/app-cad-studio.svg" alt="" width="96" align="right">
+<img src="docs/images/dev.kuiperbelt.CadStudio.svg" alt="" width="96" align="right">
 
 # CAD Studio
 
