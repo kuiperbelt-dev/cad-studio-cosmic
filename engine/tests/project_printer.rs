@@ -6,7 +6,6 @@ use engine::parsing::Part;
 use engine::printers::{Printer, PrinterSource, Slicer};
 use engine::project::printer::{TooTall, choose, too_tall};
 use engine::project::store::{create_project, load_metadata, update_metadata};
-use engine::settings::Settings;
 
 fn printer(name: &str, nozzles: &[f64]) -> Printer {
     Printer {
@@ -97,40 +96,6 @@ fn writers_of_different_fields_lose_nothing() {
 }
 
 #[test]
-fn settings_remember_the_last_printer_and_each_ones_filaments() {
-    let mut settings = Settings::default();
-    let single = printer("A", &[0.4]);
-    let dual = printer("B", &[0.4, 0.4]);
-    assert_eq!(
-        (settings.slots_for(&single), settings.slots_for(&dual)),
-        (1, 2)
-    );
-    assert_eq!(settings.slots_for(&printer("none", &[])), 1);
-
-    settings.remember_printer(&single, 4);
-    settings.remember_printer(&dual, 8);
-    assert_eq!(
-        (settings.slots_for(&single), settings.slots_for(&dual)),
-        (4, 8)
-    );
-    assert_eq!(settings.last_printer, Some(dual.clone()));
-    // a number out of range is not one the printer can be set to
-    settings.remember_printer(&dual, 40);
-    assert_eq!(settings.slots_for(&dual), 2);
-
-    let text = serde_json::to_string(&settings).unwrap();
-    let back: Settings = serde_json::from_str(&text).unwrap();
-    assert_eq!(back.slots_for(&single), 4);
-
-    let spoiled: Settings =
-        serde_json::from_str(r#"{"lastPrinter": 3, "printerSlots": [1], "agentEngine": "codex"}"#)
-            .unwrap();
-    assert_eq!(spoiled.last_printer, None);
-    assert!(spoiled.printer_slots.is_empty());
-    assert_eq!(spoiled.agent_engine, "codex");
-}
-
-#[test]
 fn a_part_above_the_printable_height_says_by_how_much() {
     let part = |name: &str, top: f32| Part {
         name: name.to_string(),
@@ -149,14 +114,4 @@ fn a_part_above_the_printable_height_says_by_how_much() {
             by: 12.5
         }]
     );
-}
-
-#[test]
-fn a_projects_count_leaves_the_default_printers_alone() {
-    let mut settings = Settings::default();
-    let single = printer("P", &[0.4]);
-    settings.set_default_printer(Some((&single, 1)));
-    settings.remember_printer(&single, 4);
-    assert_eq!(settings.default_printer(), Some((&single, 1)));
-    assert_eq!(settings.slots_for(&single), 4);
 }

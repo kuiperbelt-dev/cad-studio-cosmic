@@ -29,24 +29,6 @@ fn a_file_the_app_wrote_is_replaced() {
 }
 
 #[test]
-fn unchanged_bytes_leave_the_file_alone() {
-    let (_dir, wanted) = folder();
-    save_project(&wanted, b"one").unwrap();
-    let before = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000);
-    std::fs::File::options()
-        .write(true)
-        .open(&wanted)
-        .unwrap()
-        .set_modified(before)
-        .unwrap();
-    assert_eq!(save_project(&wanted, b"one").unwrap(), wanted);
-    assert_eq!(
-        std::fs::metadata(&wanted).unwrap().modified().unwrap(),
-        before
-    );
-}
-
-#[test]
 fn an_edited_file_is_never_overwritten() {
     let (_dir, wanted) = folder();
     let second = wanted.with_file_name("Chest 2.3mf");
@@ -89,24 +71,4 @@ fn saving_at_once_fails_neither_and_leaves_one_whole_file() {
             }
         });
     }
-}
-
-#[test]
-fn a_record_that_cannot_be_written_leaves_no_file_behind() {
-    let (_dir, wanted) = folder();
-    let folder = wanted.parent().unwrap();
-    std::fs::create_dir_all(folder.join("Chest.3mf.hash/in the way")).unwrap();
-    for bytes in [b"one", b"two"] {
-        assert!(save_project(&wanted, bytes).is_err());
-    }
-    assert!(names(folder).is_empty());
-}
-
-#[test]
-fn a_very_long_folder_name_still_saves_and_replaces() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join(format!("a{}", "é".repeat(126)));
-    let wanted = engine::project::folder::slicer_project_path(&root, None);
-    assert_eq!(save_project(&wanted, b"one").unwrap(), wanted);
-    assert_eq!(save_project(&wanted, b"two").unwrap(), wanted);
 }

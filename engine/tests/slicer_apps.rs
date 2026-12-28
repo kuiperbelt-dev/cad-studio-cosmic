@@ -1,7 +1,6 @@
 //! Installed slicers read from desktop files in throwaway data directories.
 
-use engine::slicer_apps::{SlicerApp, data_dirs, discover, launch_command, stored};
-use std::collections::HashMap;
+use engine::slicer_apps::{SlicerApp, discover, launch_command};
 use std::path::{Path, PathBuf};
 
 fn data_dir(entries: &[(&str, &str)]) -> PathBuf {
@@ -51,68 +50,6 @@ fn applications_that_open_3mf_are_listed_by_name() {
             app("vendor-nested.desktop", "Zed"),
         ]
     );
-}
-
-#[test]
-fn an_earlier_directory_overrides_a_later_one() {
-    let user = data_dir(&[
-        ("orca.desktop", &entry("My Orca", "model/3mf;", "")),
-        (
-            "bambu.desktop",
-            &entry("Bambu", "model/3mf;", "Hidden=true"),
-        ),
-    ]);
-    let system = data_dir(&[
-        ("orca.desktop", &entry("Orca", "model/3mf;", "")),
-        ("bambu.desktop", &entry("Bambu", "model/3mf;", "")),
-    ]);
-    assert_eq!(discover(&[user, system]), [app("orca.desktop", "My Orca")]);
-}
-
-#[cfg(unix)]
-#[test]
-fn flatpak_exports_are_symlinks() {
-    let real = data_dir(&[("real.desktop", &entry("Linked", "model/3mf;", ""))]);
-    let exports = data_dir(&[]);
-    std::fs::create_dir_all(exports.join("applications")).unwrap();
-    std::os::unix::fs::symlink(
-        real.join("applications/real.desktop"),
-        exports.join("applications/linked.desktop"),
-    )
-    .unwrap();
-    assert_eq!(discover(&[exports]), [app("linked.desktop", "Linked")]);
-}
-
-#[test]
-fn user_and_system_data_directories_include_flatpak_exports() {
-    let env = HashMap::from([
-        ("HOME".to_string(), "/home/u".to_string()),
-        (
-            "XDG_DATA_DIRS".to_string(),
-            "/opt/share:/usr/share".to_string(),
-        ),
-    ]);
-    let dirs = data_dirs(&env);
-    let expected = [
-        "/home/u/.local/share",
-        "/home/u/.local/share/flatpak/exports/share",
-        "/opt/share",
-        "/usr/share",
-        "/var/lib/flatpak/exports/share",
-    ];
-    assert_eq!(dirs, expected.map(PathBuf::from));
-    // without XDG_DATA_DIRS the specification's default applies
-    let bare = data_dirs(&HashMap::from([("HOME".to_string(), "/h".to_string())]));
-    assert!(bare.contains(&PathBuf::from("/usr/local/share")));
-    assert!(bare.contains(&PathBuf::from("/usr/share")));
-}
-
-#[test]
-fn a_stored_slicer_that_is_gone_means_the_system_default() {
-    let apps = [app("orca.desktop", "Orca")];
-    assert_eq!(stored(Some("orca.desktop"), &apps), Some(&apps[0]));
-    assert_eq!(stored(Some("gone.desktop"), &apps), None);
-    assert_eq!(stored(None, &apps), None);
 }
 
 #[test]

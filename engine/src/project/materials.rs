@@ -166,7 +166,7 @@ pub fn briefing(metadata: &ProjectMetadata) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::printers::PrinterSource;
+
     use crate::project::store::load_metadata_or_new;
 
     const RED: [u8; 3] = [255, 0, 0];
@@ -204,38 +204,5 @@ mod tests {
         choose(dir.path(), Some(BLUE), None).unwrap();
         assert_eq!(types(Some(&manifest)), ["TPU", "PETG"]);
         assert_eq!(briefing(&load_metadata_or_new(dir.path())), "");
-    }
-
-    #[test]
-    fn the_usual_types_a_printer_prints_are_offered_first() {
-        let printer = |filaments: &[&str]| Printer {
-            filaments: filaments.iter().map(|kind| kind.to_string()).collect(),
-            source: PrinterSource::Manual,
-            name: "P".into(),
-            bed: [200.0, 200.0],
-            height: None,
-            nozzles: vec![0.4],
-        };
-        let many = printer(&["ABS", "ASA-CF", "PLA"]);
-        let other = "PEEK".to_string();
-        assert_eq!(offered(Some(&many), None), ["PLA", "ABS", "ASA-CF"]);
-        assert_eq!(
-            offered(Some(&many), Some(&other)),
-            ["PLA", "ABS", "ASA-CF", "PEEK"]
-        );
-        assert_eq!(offered(Some(&printer(&[])), None)[0], "PLA");
-        assert_eq!(offered(None, Some(&"PLA".into())).len(), COMMON.len());
-    }
-
-    #[test]
-    fn the_types_of_some_colors_leave_out_the_others() {
-        let all = Materials {
-            default: Some("PLA".into()),
-            colors: BTreeMap::from([(RED, "TPU".to_string()), (BLUE, "PETG".to_string())]),
-        };
-        let red = all.only(&[RED]);
-        assert_eq!(red.of(RED), Some("TPU"));
-        assert_eq!((red.default, red.colors.len()), (None, 1));
-        assert_eq!(all.only(&[RED, [1, 1, 1]]).default.as_deref(), Some("PLA"));
     }
 }

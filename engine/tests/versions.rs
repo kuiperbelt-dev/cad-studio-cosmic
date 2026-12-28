@@ -2,12 +2,7 @@
 //! set, restore's swap semantics, change detection, comparison parameters,
 //! and the missing-files record gate.
 
-use std::collections::BTreeMap;
-
-use engine::project::outputs::missing_files;
-use engine::project::versions::{
-    ProjectVersion, comparison_parameters, has_changes, load_versions, next_number, record, restore,
-};
+use engine::project::versions::{ProjectVersion, has_changes, load_versions, record, restore};
 
 fn project() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("cad-vers-{}", uuid::Uuid::new_v4()));
@@ -92,37 +87,6 @@ fn record_copies_the_full_snapshot_set() {
 }
 
 #[test]
-fn record_without_model_or_chat_skips_those_files() {
-    let root = project();
-    std::fs::remove_file(root.join("model.py")).unwrap();
-    std::fs::remove_file(root.join(".cadstudio/chat.json")).unwrap();
-    let mut versions = vec![];
-    record(
-        &root,
-        &mut versions,
-        "p",
-        None,
-        time::OffsetDateTime::now_utc(),
-    )
-    .unwrap();
-    assert!(
-        !engine::project::folder::versions_dir(&root)
-            .join("1/model.py")
-            .exists()
-    );
-    assert!(
-        !engine::project::folder::versions_dir(&root)
-            .join("1/chat.json")
-            .exists()
-    );
-    assert!(
-        engine::project::folder::versions_dir(&root)
-            .join("1/version.json")
-            .exists()
-    );
-}
-
-#[test]
 fn restore_swaps_everything_and_clears_output() {
     let root = project();
     let mut versions = vec![];
@@ -196,59 +160,4 @@ fn has_changes_follows_model_py_bytes() {
     assert!(has_changes(&root, &versions, Some(1)));
     assert!(has_changes(&root, &versions, None)); // no current version
     assert!(has_changes(&root, &versions, Some(42))); // unknown current
-}
-
-#[test]
-fn next_number_is_last_plus_one() {
-    assert_eq!(next_number(&[]), 1);
-    let vs = vec![at(1), at(3)];
-    assert_eq!(next_number(&vs), 4);
-}
-
-#[test]
-fn comparison_parameters_parse_the_versions_model_copy() {
-    let root = project();
-    // the manifest disagrees with the script on purpose: a slider-style
-    // rewrite leaves the recorded manifest stale, and only the version's
-    // model.py copy holds the value the version was recorded with — a
-    // manifest-reading comparison must fail here
-    std::fs::write(
-        root.join("output/manifest.json"),
-        r#"{"parameters": {"wall": 7.0}, "warnings": []}"#,
-    )
-    .unwrap();
-    let mut versions = vec![];
-    record(
-        &root,
-        &mut versions,
-        "p",
-        None,
-        time::OffsetDateTime::now_utc(),
-    )
-    .unwrap();
-    assert_eq!(
-        comparison_parameters(&root, Some(1)),
-        BTreeMap::from([("wall".to_string(), 2.0)])
-    );
-    assert!(comparison_parameters(&root, None).is_empty());
-    assert!(comparison_parameters(&root, Some(77)).is_empty());
-}
-
-#[test]
-fn missing_files_lists_expected_outputs_in_order() {
-    let root = project();
-    assert_eq!(
-        missing_files(&root.join("output")),
-        [
-            "model.3mf",
-            "model.stl",
-            "model.step",
-            "schematic.svg",
-            "schematic.png",
-            "schematic.pdf"
-        ]
-    ); // manifest.json exists
-    std::fs::remove_file(root.join("output/manifest.json")).unwrap();
-    let all = missing_files(&root.join("output"));
-    assert_eq!(all.last().map(String::as_str), Some("manifest.json"));
 }

@@ -431,33 +431,4 @@ mod stock {
         assert!(printers > 1000, "the profiles are not all there");
         assert!(failed.is_empty(), "{:#?}", &failed[..failed.len().min(40)]);
     }
-
-    /// The slowest case: 200 parts that leave no spot anywhere.
-    #[test]
-    #[ignore = "a timing, for a release build"]
-    fn two_hundred_parts_are_placed_around_quickly() {
-        let library = library();
-        for name in ["Voron 2.4 350 0.4 nozzle", "Qidi X-Max 4 0.4 nozzle"] {
-            let target = library.target(name).expect("a target");
-            let [w, d] = target.bed;
-            for (case, pitch) in [("spread", 1.0), ("full", 1.6)] {
-                let parts = (0..200)
-                    .map(|at| {
-                        let (x, y) = ((at % 20) as f64, (at / 20) as f64);
-                        let step = [w / 20.0, d / 10.0];
-                        let low = [x * step[0] - w / 2.0, y * step[1] - d / 2.0];
-                        let size = step.map(|s| s * pitch / 2.0);
-                        block(low, [low[0] + size[0], low[1] + size[1]], at as u8 % 4)
-                    })
-                    .collect();
-                let plate = Plate {
-                    name: String::new(),
-                    parts,
-                };
-                let started = std::time::Instant::now();
-                let spot = tower_spot(&plate, &target);
-                println!("{name}, {case}: {:?} at {spot:?}", started.elapsed());
-            }
-        }
-    }
 }

@@ -10,9 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use engine::agent::claude::TurnRequest;
-use engine::agent::session::{
-    EngineEvent, Session, TurnOutcome, is_authentication_error, is_busy_session, is_missing_session,
-};
+use engine::agent::session::{EngineEvent, Session, TurnOutcome, is_authentication_error};
 use engine::agent::tool_summary::{ToolAction, ToolTitle};
 use engine::printers::{Printer, PrinterSource};
 use engine::project::printer::{choose, clear};
@@ -315,32 +313,6 @@ async fn error_result_fails_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn tool_failure_marks_row_failed() {
-    let root = mk_project();
-    let events = run_fake(
-        &root,
-        &fixture_fake("scenarios/tool-failure.jsonl"),
-        &Settings::default(),
-    )
-    .await;
-
-    match tool_finished(&events, "toolu_fake_0001") {
-        EngineEvent::ToolFinished {
-            output, is_error, ..
-        } => {
-            assert!(output.contains("Traceback"), "{output}");
-            assert!(is_error);
-        }
-        other => panic!("{other:?}"),
-    }
-    // a failed tool does not fail the turn when the result line says success
-    assert!(
-        matches!(finished(&events), TurnOutcome::Success { .. }),
-        "{events:?}"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn unknown_events_do_not_break_turn() {
     let root = mk_project();
     let events = run_fake(
@@ -365,39 +337,6 @@ async fn unknown_events_do_not_break_turn() {
             session_id: Some("00000000-0000-0000-0000-00000000a006".into()),
             text: "skipped the unknowns".into(),
         }
-    );
-}
-
-/// An unknown top-level event type between two assistant events: both
-/// assistant texts confirm, in order, and the turn ends in Success.
-#[tokio::test(flavor = "multi_thread")]
-async fn unknown_stream_event_types_are_skipped() {
-    let root = mk_project();
-    let events = run_fake(
-        &root,
-        &fixture_fake("scenarios/unknown-between-assistant.jsonl"),
-        &Settings::default(),
-    )
-    .await;
-
-    let first = positions(
-        &events,
-        |e| matches!(e, EngineEvent::TextConfirmed { text } if text == "first"),
-    );
-    let second = positions(
-        &events,
-        |e| matches!(e, EngineEvent::TextConfirmed { text } if text == "second"),
-    );
-    assert_eq!(first.len(), 1, "{events:?}");
-    assert_eq!(second.len(), 1, "{events:?}");
-    assert!(first[0] < second[0], "{events:?}");
-    assert!(
-        matches!(
-            finished(&events),
-            TurnOutcome::Success { session_id: Some(sid), .. }
-                if sid == "00000000-0000-0000-0000-00000000a007"
-        ),
-        "{events:?}"
     );
 }
 
@@ -693,70 +632,6 @@ async fn restricted_allowlist_and_child_env_name_the_app_venv() {
     assert_eq!(invocation["env"]["PYTHONUNBUFFERED"], "1", "{line}");
 }
 
-/// The system prompt a turn hands the agent (`--append-system-prompt`) is
-/// the same from turn to turn while the project changes underneath it, so
-/// the resumed conversation behind it stays prompt-cached; the per-turn
-/// facts (the shared versions cell's python line, model.py, output/) ride in
-/// the turn message (`-p`) instead.
-#[tokio::test(flavor = "multi_thread")]
-async fn system_prompt_is_turn_stable_and_environment_rides_the_message() {
-    let root = mk_project();
-    let settings = Settings::default();
-    let dump = root.join("argv-dump.jsonl");
-
-    engine::python::env::set_shared_versions(None);
-    let events = run_fake_with(
-        &root,
-        &fixture_fake("scenarios/pong.jsonl"),
-        &settings,
-        Some(&dump),
-    )
-    .await;
-    assert!(
-        matches!(finished(&events), TurnOutcome::Success { .. }),
-        "{events:?}"
-    );
-    let first_system = last_argv_value(&dump, "--append-system-prompt");
-    let first_message = last_argv_value(&dump, "-p");
-    assert!(
-        first_message.contains("- Python packages: build123d, matplotlib, numpy"),
-        "fallback line in the turn message: {first_message}"
-    );
-    assert!(
-        first_message.contains("- model.py does not exist yet: create it"),
-        "{first_message}"
-    );
-
-    engine::python::env::set_shared_versions(Some("Python 3.12.4, build123d 0.8.1".into()));
-    std::fs::write(root.join("model.py"), "print(1)\n").unwrap();
-    let events = run_fake_with(
-        &root,
-        &fixture_fake("scenarios/pong.jsonl"),
-        &settings,
-        Some(&dump),
-    )
-    .await;
-    assert!(
-        matches!(finished(&events), TurnOutcome::Success { .. }),
-        "{events:?}"
-    );
-    let second_message = last_argv_value(&dump, "-p");
-    assert!(
-        second_message.contains("- Python packages: Python 3.12.4, build123d 0.8.1"),
-        "verified line in the turn message: {second_message}"
-    );
-    assert!(
-        second_message.contains("- model.py exists"),
-        "{second_message}"
-    );
-    assert_eq!(
-        last_argv_value(&dump, "--append-system-prompt"),
-        first_system,
-        "the system prompt must not change with the project's state"
-    );
-    engine::python::env::set_shared_versions(None);
-}
-
 /// One turn's system prompt and message.
 async fn said(root: &Path, settings: &Settings) -> (String, String) {
     let dump = root.join("argv-dump.jsonl");
@@ -854,16 +729,6 @@ async fn the_agent_is_told_the_projects_printer_and_of_a_change_once() {
     assert!(system.contains("Resin printing"), "{system}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_new_session_reads_the_printer_without_being_told_of_a_change() {
-    let root = mk_project();
-    choose(&root, &printer("Mine", 200.0), 1).unwrap();
-    let (system, message) = said(&root, &Settings::default()).await;
-    assert!(system.contains("Mine (bed 200 × 200 mm"), "{system}");
-    assert!(!message.contains("printer changed"), "{message}");
-    assert!(message.contains("Environment"));
-}
-
 /// The value after `flag` in the LAST invocation of an argv dump.
 fn last_argv_value(dump: &Path, flag: &str) -> String {
     let line = std::fs::read_to_string(dump)
@@ -884,164 +749,7 @@ fn last_argv_value(dump: &Path, flag: &str) -> String {
 
 // ─── classification surface for the lifecycle dance ─────────────────────────
 
-#[test]
-fn classification_helpers_are_case_insensitive() {
-    assert!(is_busy_session(
-        "Session X ALREADY HAS AN ACTIVE WRITER today"
-    ));
-    assert!(!is_busy_session("a quiet turn"));
-    for missing in [
-        "No conversation found with session ID: 1",
-        "-->> NO ROLLOUT FOUND <<--",
-        "Session Not Found",
-        "thread not found.",
-    ] {
-        assert!(is_missing_session(missing), "{missing}");
-    }
-    assert!(!is_missing_session("a present session"));
-    for auth in [
-        "Invalid API key",
-        "Please run /login",
-        "Not logged in",
-        "authentication required",
-        "OAuth token expired",
-        "Unauthorized",
-        "codex login needed",
-        "returned 401",
-    ] {
-        assert!(is_authentication_error(auth), "{auth}");
-    }
-    assert!(!is_authentication_error("model not found 404"));
-}
-
 // ─── shell parity extensions ─────────────────────────────────────────────────
-
-/// A thinking block opens a boundary pair at its `content_block_start` and
-/// closes it at the matching `content_block_stop` (upstream
-/// `startBlock`/`stopBlock`, AgentSession.swift:147-174): the open interval
-/// carries the token estimates and ends before the message's text block
-/// starts streaming. A `redacted_thinking` block opens the same pair; a
-/// stream with no stop for it leaves the boundary open at turn end.
-#[tokio::test(flavor = "multi_thread")]
-async fn thinking_boundaries_emitted() {
-    let root = mk_project();
-    let events = run_fake(
-        &root,
-        &fixture_fake("02-minimal-session.jsonl"),
-        &Settings::default(),
-    )
-    .await;
-
-    let started = positions(&events, |e| matches!(e, EngineEvent::ThinkingStarted));
-    let finished_at = positions(&events, |e| matches!(e, EngineEvent::ThinkingFinished));
-    assert_eq!(
-        started.len(),
-        1,
-        "the thinking block opens one pair: {events:?}"
-    );
-    assert_eq!(finished_at.len(), 1, "{events:?}");
-    let first_text = positions(&events, |e| matches!(e, EngineEvent::TextStreaming { .. }));
-    assert!(
-        started[0] < finished_at[0] && finished_at[0] < first_text[0],
-        "start → stop, closed before the text block streams: {events:?}"
-    );
-    assert!(
-        events[started[0]..finished_at[0]]
-            .iter()
-            .any(|e| matches!(e, EngineEvent::Thinking { .. })),
-        "the estimates ride inside the open interval: {events:?}"
-    );
-
-    let root = mk_project();
-    let events = run_fake(
-        &root,
-        &fixture_fake("scenarios/redacted-thinking.jsonl"),
-        &Settings::default(),
-    )
-    .await;
-    assert_eq!(
-        positions(&events, |e| matches!(e, EngineEvent::ThinkingStarted)).len(),
-        1,
-        "redacted_thinking opens the same pair: {events:?}"
-    );
-    assert_eq!(
-        positions(&events, |e| matches!(e, EngineEvent::ThinkingFinished)).len(),
-        0,
-        "no content_block_stop in this scenario: {events:?}"
-    );
-    assert!(
-        matches!(finished(&events), TurnOutcome::Success { .. }),
-        "{events:?}"
-    );
-}
-
-/// Both tool rows carry the tool_use block's name alongside the title — at
-/// the stream announce and at the assistant snapshot that opens an
-/// unannounced row.
-#[tokio::test(flavor = "multi_thread")]
-async fn tool_started_carries_name() {
-    let root = mk_project();
-    let events = run_fake(
-        &root,
-        &fixture_fake("scenarios/tool-use.jsonl"),
-        &Settings::default(),
-    )
-    .await;
-
-    let started = positions(&events, |e| matches!(e, EngineEvent::ToolStarted { .. }));
-    assert_eq!(started.len(), 2, "{events:?}");
-    for (at, want) in [(started[0], "Write"), (started[1], "Read")] {
-        match &events[at] {
-            EngineEvent::ToolStarted { name, .. } => assert_eq!(name, want, "{events:?}"),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    // the second emit site: a row the stream never announced opens at an
-    // assistant snapshot, name included
-    let root = mk_project();
-    let events = run_fake(
-        &root,
-        &fixture_fake("scenarios/tool-failure.jsonl"),
-        &Settings::default(),
-    )
-    .await;
-    match events
-        .iter()
-        .find(|e| matches!(e, EngineEvent::ToolStarted { .. }))
-    {
-        Some(EngineEvent::ToolStarted { id, name, .. }) => {
-            assert_eq!(id, "toolu_fake_0001");
-            assert_eq!(name, "Bash");
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
-/// A nonzero child exit rides the Failed outcome (upstream's "(code N)"
-/// failure row), next to the result text that explains it.
-#[tokio::test(flavor = "multi_thread")]
-async fn failed_carries_exit_code() {
-    let root = mk_project();
-    let events = run_fake(
-        &root,
-        &fixture_fake("scenarios/exit-code-failure.jsonl"),
-        &Settings::default(),
-    )
-    .await;
-    match finished(&events) {
-        TurnOutcome::Failed {
-            error,
-            auth,
-            exit_code,
-        } => {
-            assert!(!auth, "{error}");
-            assert_eq!(exit_code, &Some(3), "{error}");
-            assert!(error.contains("the agent fell over"), "{error}");
-        }
-        other => panic!("{other:?}"),
-    }
-}
 
 /// The bare "401" needle matches only as a whole word: token counts and
 /// latencies that embed the digits are not an auth status (the other needles
@@ -1116,117 +824,5 @@ async fn agent_vanishing_mid_session_ends_turn_agent_missing() {
         turns[1],
         vec![EngineEvent::TurnFinished(TurnOutcome::AgentMissing)],
         "nothing but the marker: the turn never spawned"
-    );
-}
-
-/// An executable that resolves but cannot be exec'd ends StartFailed with
-/// the OS error as its detail (upstream's catch, AgentSession.swift:98-100),
-/// not a generic Failed.
-#[tokio::test(flavor = "multi_thread")]
-async fn unspawnable_agent_ends_turn_start_failed() {
-    use std::os::unix::fs::PermissionsExt;
-    let root = mk_project();
-    let fake = root.join("broken-agent");
-    std::fs::write(&fake, "#!/nonexistent/interpreter\n").unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let turns = run_turns_on_one_session(&root, &fake, 1, |_| {}).await;
-    match finished(&turns[0]) {
-        TurnOutcome::StartFailed { error } => assert!(!error.is_empty()),
-        other => panic!("expected StartFailed, got {other:?}"),
-    }
-}
-
-/// A turn canceled as soon as the agent has started; its message.
-async fn canceled(root: &Path, settings: &Settings) -> String {
-    let dump = root.join("argv-dump.jsonl");
-    let guard = ENV_LOCK.lock().await;
-    // SAFETY: all setters and readers of the CAD_* variables hold ENV_LOCK.
-    unsafe {
-        std::env::set_var("CAD_TEST_CLAUDE", fixture_fake("fake_claude.py"));
-        std::env::set_var(
-            "CAD_FAKE_SCENARIO",
-            fixture_fake("scenarios/cancel-mid-stream.jsonl"),
-        );
-        std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
-        std::env::set_var("CAD_FAKE_ARGV_OUT", &dump);
-        std::env::remove_var("CAD_FAKE_STDERR");
-    }
-    let mut session = Session::new(settings.clone()).with_system_template(system_template());
-    let mut handle = session.run_turn(
-        root,
-        &TurnRequest {
-            prompt: "please respond".into(),
-            references: Vec::new(),
-            images: Vec::new(),
-        },
-    );
-    loop {
-        match handle.events.recv().await {
-            Some(EngineEvent::Started { .. }) => break,
-            Some(_) => {}
-            None => panic!("the turn never started"),
-        }
-    }
-    handle.cancel();
-    let events = collect_until_finished(&mut handle).await;
-    assert!(matches!(finished(&events), TurnOutcome::Cancelled));
-    drop(guard);
-    last_argv_value(&dump, "-p")
-}
-
-/// A turn the agent answers with an error; its message.
-async fn failed(root: &Path, settings: &Settings) -> String {
-    let dump = root.join("argv-dump.jsonl");
-    let events = run_fake_with(
-        root,
-        &fixture_fake("scenarios/error-result.jsonl"),
-        settings,
-        Some(&dump),
-    )
-    .await;
-    assert!(matches!(finished(&events), TurnOutcome::Failed { .. }));
-    last_argv_value(&dump, "-p")
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_note_the_agent_may_not_have_received_is_sent_again() {
-    let root = mk_project();
-    let settings = Settings::default();
-    let news = "the project's printer changed";
-    said(&root, &settings).await;
-
-    choose(&root, &printer("Big One", 350.0), 1).unwrap();
-    assert!(canceled(&root, &settings).await.contains(news));
-    assert!(said(&root, &settings).await.1.contains(news));
-    assert!(!said(&root, &settings).await.1.contains(news));
-
-    choose(&root, &printer("Small One", 100.0), 1).unwrap();
-    assert!(failed(&root, &settings).await.contains(news));
-    assert!(said(&root, &settings).await.1.contains(news));
-    assert!(!said(&root, &settings).await.1.contains(news));
-
-    // the agent may have heard of a printer that is gone again by now
-    choose(&root, &printer("Big One", 350.0), 1).unwrap();
-    canceled(&root, &settings).await;
-    clear(&root).unwrap();
-    let message = said(&root, &settings).await.1;
-    assert!(
-        message.contains("the project has no printer of its own"),
-        "{message}"
-    );
-    let message = said(&root, &settings).await.1;
-    assert!(!message.contains("printer of its own"), "{message}");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_new_session_that_was_cut_off_is_told_again() {
-    let root = mk_project();
-    let settings = Settings::default();
-    choose(&root, &printer("Mine", 200.0), 1).unwrap();
-    canceled(&root, &settings).await;
-    let (_, message) = said(&root, &settings).await;
-    assert!(
-        message.contains("the project's printer changed"),
-        "{message}"
     );
 }

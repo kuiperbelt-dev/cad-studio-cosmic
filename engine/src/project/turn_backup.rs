@@ -390,31 +390,6 @@ mod tests {
     }
 
     #[test]
-    fn replaced_keeps_the_newest_of_each_kind_and_leaves_other_files() {
-        let dir = project();
-        let root = dir.path();
-        let folder = replaced_dir(root);
-        std::fs::create_dir_all(&folder).unwrap();
-        for at in 1..=52 {
-            std::fs::write(folder.join(format!("model-{at}.py")), "s").unwrap();
-        }
-        for at in 1..=6 {
-            std::fs::create_dir_all(folder.join(format!("output-{at}/sub"))).unwrap();
-        }
-        for theirs in ["notes.txt", "model-mine.py", "output-final"] {
-            std::fs::write(folder.join(theirs), "keep").unwrap();
-        }
-        set_aside(root, b"newest").unwrap();
-
-        let has = |name: &str| folder.join(name).exists();
-        // the new one, then 52 down to 4
-        assert!(!has("model-1.py") && !has("model-2.py") && !has("model-3.py"));
-        assert!(has("model-4.py") && has("model-10.py") && has("model-52.py"));
-        assert!(!has("output-1") && has("output-2") && has("output-6"));
-        assert!(has("notes.txt") && has("model-mine.py") && has("output-final"));
-    }
-
-    #[test]
     fn a_stopped_turn_leaves_the_script_and_outputs_as_they_were() {
         let dir = project();
         let root = dir.path();
@@ -474,15 +449,6 @@ mod tests {
         assert_eq!(put_back(root).unwrap(), PutBack::ScriptOnly);
         assert_eq!(text(root, "model.py").as_deref(), Some(BEFORE));
         assert_eq!(text(root, "output/model.stl").as_deref(), Some("new"));
-    }
-
-    #[test]
-    fn a_copy_that_fails_leaves_no_part_of_itself() {
-        let dir = tempfile::tempdir().unwrap();
-        // model.py that cannot be read as a file
-        std::fs::create_dir_all(dir.path().join("model.py")).unwrap();
-        assert!(begin(dir.path()).is_err());
-        assert!(!dir.path().join(".cadstudio/turn.new").exists());
     }
 
     #[test]

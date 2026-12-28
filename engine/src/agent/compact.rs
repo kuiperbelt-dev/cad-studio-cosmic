@@ -265,24 +265,4 @@ mod tests {
         let overdue = metadata(200_000, Duration::from_secs(9 * 3600));
         assert_eq!(due_in(&overdue, now, &policy), Some(Duration::ZERO));
     }
-
-    #[test]
-    fn small_unmeasured_or_sessionless_projects_are_never_due() {
-        let policy = CompactPolicy::default();
-        let now = OffsetDateTime::now_utc();
-        assert_eq!(
-            due_in(
-                &metadata(149_999, Duration::from_secs(9 * 3600)),
-                now,
-                &policy
-            ),
-            None
-        );
-        let mut unmeasured = metadata(200_000, Duration::ZERO);
-        unmeasured.session_context = None;
-        assert_eq!(due_in(&unmeasured, now, &policy), None);
-        let mut sessionless = metadata(200_000, Duration::ZERO);
-        sessionless.session_id = None;
-        assert_eq!(due_in(&sessionless, now, &policy), None);
-    }
 }

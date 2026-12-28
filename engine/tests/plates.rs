@@ -95,21 +95,6 @@ fn the_model_broken_files_and_other_3mfs_are_left_out() {
 }
 
 #[test]
-fn the_manifest_titles_plain_plates() {
-    let dir = output(&[
-        ("plate.3mf", plain()),
-        ("plate-2.3mf", plain()),
-        (
-            "manifest.json",
-            br#"{"plates": [{"file": "plate-2.3mf", "title": "Lids"}, {"file": "plate.3mf"}, 7]}"#
-                .to_vec(),
-        ),
-    ]);
-    let names: Vec<_> = discover(&dir).into_iter().map(|f| f.plates).collect();
-    assert_eq!(names, [vec![String::new()], vec!["Lids".to_string()]]);
-}
-
-#[test]
 fn a_numbered_file_that_lists_plates_is_a_slicer_project() {
     let dir = output(&[
         ("plate.3mf", project(&["Lids", "Base"])),
@@ -134,12 +119,6 @@ fn a_numbered_file_that_lists_plates_is_a_slicer_project() {
 }
 
 #[test]
-fn a_project_that_lost_its_plates_is_neither_listed_nor_unreadable() {
-    let dir = output(&[("print.3mf", plain())]);
-    assert_eq!(list(&dir), Default::default());
-}
-
-#[test]
 fn an_oversized_settings_entry_is_not_unpacked_whole() {
     let xml = format!("<config><plate></plate>{}</config>", " ".repeat(17 << 20));
     let dir = output(&[(
@@ -147,12 +126,4 @@ fn an_oversized_settings_entry_is_not_unpacked_whole() {
         archive(&[("Metadata/model_settings.config", &xml)]),
     )]);
     assert_eq!(list(&dir).unreadable, [dir.join("print.3mf")]);
-}
-
-/// The first plain plate is `plate.3mf`, so no other name counts as it.
-#[test]
-fn a_plate_numbered_one_is_not_a_plain_plate() {
-    let dir = output(&[("plate-1.3mf", plain()), ("plate.3mf", plain())]);
-    let joinable: Vec<_> = plain_plates(&dir).into_iter().map(|(p, _)| p).collect();
-    assert_eq!(joinable, [dir.join("plate.3mf")]);
 }

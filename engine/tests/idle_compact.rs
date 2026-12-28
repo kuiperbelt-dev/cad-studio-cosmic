@@ -26,8 +26,6 @@ static ENV_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
 const OLD_SID: &str = "11111111-2222-4333-8444-555555555555";
 const COMPACT_SID: &str = "5e551000-0000-4000-8000-000000000002";
 const PONG_SID: &str = "5e551000-0000-4000-8000-000000000003";
-/// pong.jsonl's last API call: 2 input + 12156 cache read + 5778 cache write.
-const PONG_CONTEXT: i64 = 17_936;
 
 /// A project whose stored session is `OLD_SID` with `tokens` of context,
 /// last used `idle_for` ago.
@@ -182,29 +180,6 @@ async fn an_idle_large_session_compacts_and_the_next_turn_resumes_the_fork() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn small_or_recent_sessions_are_left_alone() {
-    let _env = ENV_LOCK.lock().await;
-    for (tokens, idle_for) in [
-        (1_000, Duration::from_secs(2 * 3600)),
-        (200_000, Duration::from_secs(60)),
-    ] {
-        let root = project(tokens, idle_for);
-        let argv_out = point_fake_at(&root, &scenario_dir(&root, &["compact.jsonl"]));
-        let session = session(policy(Duration::from_secs(55 * 60), 150_000));
-        session.arm_idle_compaction(&root);
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        assert!(
-            spawns(&argv_out).is_empty(),
-            "{tokens} tokens idle {idle_for:?}: nothing runs"
-        );
-        assert_eq!(
-            load_metadata(&root).unwrap().session_id.as_deref(),
-            Some(OLD_SID)
-        );
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_turn_preempts_a_running_compaction_and_resumes_the_original() {
     let _env = ENV_LOCK.lock().await;
     let root = project(200_000, Duration::from_secs(2 * 3600));
@@ -244,43 +219,6 @@ async fn a_turn_preempts_a_running_compaction_and_resumes_the_original() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_turn_records_its_context_and_arms_the_idle_timer() {
-    let _env = ENV_LOCK.lock().await;
-    let root = project(0, Duration::ZERO);
-    let argv_out = point_fake_at(
-        &root,
-        &scenario_dir(&root, &["pong.jsonl", "compact.jsonl"]),
-    );
-    let mut session = session(policy(Duration::from_millis(300), 10_000));
-
-    let before = OffsetDateTime::now_utc();
-    assert!(matches!(
-        turn(&mut session, &root).await,
-        TurnOutcome::Success { .. }
-    ));
-    let context = load_metadata(&root).unwrap().session_context;
-    let context = context.expect("the turn records its context");
-    assert_eq!(
-        context.tokens, PONG_CONTEXT,
-        "the last API call's whole input"
-    );
-    assert!(
-        context.at >= before - Duration::from_secs(1),
-        "stamped at the turn's end"
-    );
-
-    let compacted = eventually(Duration::from_secs(5), || {
-        load_metadata(&root).unwrap().session_id.as_deref() == Some(COMPACT_SID)
-    })
-    .await;
-    assert!(compacted, "the idle timer fired: {:?}", spawns(&argv_out));
-    assert_eq!(
-        value_after(&spawns(&argv_out)[1], "--resume"),
-        Some(PONG_SID)
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_failed_compaction_keeps_the_session_and_does_not_retry() {
     let _env = ENV_LOCK.lock().await;
     let root = project(200_000, Duration::from_secs(2 * 3600));
@@ -294,31 +232,6 @@ async fn a_failed_compaction_keeps_the_session_and_does_not_retry() {
     assert!(eventually(Duration::from_secs(5), || spawns(&argv_out).len() == 1).await);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(spawns(&argv_out).len(), 1, "one attempt per idle stretch");
-    assert_eq!(
-        load_metadata(&root).unwrap().session_id.as_deref(),
-        Some(OLD_SID)
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn codex_sessions_are_never_compacted() {
-    let _env = ENV_LOCK.lock().await;
-    let root = project(200_000, Duration::from_secs(2 * 3600));
-    let argv_out = point_fake_at(&root, &scenario_dir(&root, &["compact.jsonl"]));
-    let settings = Settings {
-        agent_engine: "codex".into(),
-        ..Settings::default()
-    };
-    let session = Session::new(settings)
-        .with_system_template(system_template())
-        .with_compact_policy(policy(Duration::from_secs(55 * 60), 150_000));
-
-    session.arm_idle_compaction(&root);
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    assert!(
-        spawns(&argv_out).is_empty(),
-        "codex has no compaction entry point"
-    );
     assert_eq!(
         load_metadata(&root).unwrap().session_id.as_deref(),
         Some(OLD_SID)

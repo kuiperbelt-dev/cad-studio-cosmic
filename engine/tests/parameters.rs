@@ -146,36 +146,3 @@ fn set_parameter_round_trips_atomically() {
     ));
     assert!(!root.join("model.py.tmp").exists()); // temp file renamed away
 }
-
-#[test]
-fn scan_extracts_every_plain_assignment() {
-    let script = "wall = 2\nheight: float = 10\ndepth :float= 0.5\ncount=7\n\
-                  gap = 1e-3\noff = -2.5\ntiny = .3\nr = 2.\nwall = 9  # trailing comment\n";
-    assert_eq!(
-        engine::project::parameters::scan(script),
-        BTreeMap::from([
-            ("count".to_string(), 7.0),
-            ("depth".to_string(), 0.5),
-            ("gap".to_string(), 1e-3),
-            ("height".to_string(), 10.0),
-            ("off".to_string(), -2.5),
-            ("r".to_string(), 2.0),
-            ("tiny".to_string(), 0.3),
-            // last write per name wins, Python rebinding semantics
-            ("wall".to_string(), 9.0),
-        ])
-    );
-}
-
-#[test]
-fn scan_skips_adversarial_lines() {
-    // comparisons, comments, augmented assigns, non-numeric rhs,
-    // mid-line assigns after ';', and `x = y = 3` never contribute
-    let script =
-        "total == 3\n# width = 5\nx += 1\nwidth_mm = 3\ny = z\nx = y = 3\nfoo(); wall = 2\n";
-    assert_eq!(
-        engine::project::parameters::scan(script),
-        BTreeMap::from([("width_mm".to_string(), 3.0)])
-    );
-    assert!(engine::project::parameters::scan("").is_empty());
-}

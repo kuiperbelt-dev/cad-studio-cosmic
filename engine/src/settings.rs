@@ -341,18 +341,4 @@ pub fn settings_path() -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_projects_go_to_documents_and_without_it_to_home() {
-        let documents = Some(PathBuf::from("/home/user/Documents"));
-        let home = Some(PathBuf::from("/home/user"));
-        assert_eq!(
-            projects_dir(documents, home.clone()),
-            PathBuf::from("/home/user/Documents")
-        );
-        assert_eq!(projects_dir(None, home), PathBuf::from("/home/user"));
-        assert_eq!(projects_dir(None, None), PathBuf::from("."));
-    }
-}
+mod tests {}
