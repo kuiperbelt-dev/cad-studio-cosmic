@@ -249,6 +249,17 @@ impl Viewport {
     }
 }
 
+/// Whether the status bar of a drawing pane `width` wide holds "Open in Viewer" as words on its one line, beside
+/// the page picker showing `page`, where there is one. The widths are those of the small text and the glyphs.
+pub fn label_fits(width: f32, label: &str, page: Option<&str>) -> bool {
+    const REST: f32 = 165.0;
+    const PICKER: f32 = 80.0;
+    const LETTER: f32 = 6.5;
+    let letters = |text: &str| text.chars().count() as f32 * LETTER;
+    let picker = page.map_or(0.0, |title| PICKER + letters(title));
+    width >= REST + letters(label) + picker
+}
+
 /// The wheel step factor `exp(clamp(−pixels·0.0025, ±0.2))`
 /// (SVGWebView.swift:85-87).
 pub fn wheel_factor(pixels: f64) -> f64 {
@@ -1142,6 +1153,13 @@ impl SchematicPane {
     /// the zoom percent at the far right in secondary monospace
     /// (SchematicPane.swift:21-23, 50-80).
     fn view_status_bar(&self) -> Element<'_, Message> {
+        container(responsive(move |size: Size| self.status_bar(size.width)))
+            // The rule and the bar below it.
+            .height(Length::Fixed(29.0))
+            .into()
+    }
+
+    fn status_bar(&self, width: f32) -> Element<'_, Message> {
         let has_sheet = self.displayed.is_some();
         let pages = self.tabs.pages.len();
         let info = if has_sheet {
@@ -1179,14 +1197,23 @@ impl SchematicPane {
                 Tone::Secondary,
                 BACKDROP,
                 has_sheet.then_some(Message::Fit),
-            ))
-            .push(button::text(
-                fl!("apri-in-anteprima"),
-                SMALL_CONTROL_TEXT,
+            ));
+        let label = fl!("apri-in-anteprima");
+        let title = self.tabs.current().map(|page| page.title.as_str());
+        let picker = title.filter(|_| pages > 1);
+        let open = can_preview.then_some(Message::OpenInPreview);
+        controls = controls.push(if label_fits(width, &label, picker) {
+            button::text(label, SMALL_CONTROL_TEXT, Tone::Secondary, BACKDROP, open)
+        } else {
+            button::icon(
+                Symbol::ArrowUpForwardApp,
+                13.0,
                 Tone::Secondary,
                 BACKDROP,
-                can_preview.then_some(Message::OpenInPreview),
-            ));
+                label,
+                open,
+            )
+        });
         let bar = Row::new()
             .spacing(8)
             .align_y(Alignment::Center)
@@ -1926,5 +1953,17 @@ mod tests {
         cache.insert(0, 3, 1, raster(10));
         assert!(cache.get(0, 4, 1).is_none(), "other revision must miss");
         assert!(cache.get(0, 3, 1).is_some());
+    }
+
+    #[test]
+    fn open_in_viewer_is_an_icon_where_its_words_would_wrap() {
+        let en = "Open in Viewer";
+        // The drawing pane of a 1600 wide window, with two pages: the words do not fit beside the picker.
+        assert!(!label_fits(322.0, en, Some("Assembly")));
+        assert!(label_fits(322.0, en, None));
+        assert!(label_fits(600.0, en, Some("Assembly")));
+        // A longer language or page title needs more room.
+        assert!(!label_fits(270.0, "Im Betrachter öffnen", None));
+        assert!(!label_fits(400.0, en, Some("Lid and hinge details")));
     }
 }
