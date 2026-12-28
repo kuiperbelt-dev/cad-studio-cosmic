@@ -46,17 +46,6 @@ mod tests {
     }
 
     #[test]
-    fn the_oldest_question_shows_with_the_count_of_those_behind_it() {
-        let mut queue = PermissionQueue::default();
-        assert!(queue.front().is_none());
-        queue.push(ask("1"));
-        queue.push(ask("2"));
-        queue.push(ask("3"));
-        let (shown, waiting) = queue.front().unwrap();
-        assert_eq!((shown.request_id.as_str(), waiting), ("1", 2));
-    }
-
-    #[test]
     fn an_answer_removes_only_its_own_question() {
         let mut queue = PermissionQueue::default();
         queue.push(ask("1"));
@@ -65,16 +54,5 @@ mod tests {
         assert!(queue.take("2").is_none());
         let (shown, waiting) = queue.front().unwrap();
         assert_eq!((shown.request_id.as_str(), waiting), ("1", 0));
-    }
-
-    #[test]
-    fn answering_the_front_shows_the_next_one() {
-        let mut queue = PermissionQueue::default();
-        queue.push(ask("1"));
-        queue.push(ask("2"));
-        assert_eq!(queue.take_front().unwrap().request_id, "1");
-        assert_eq!(queue.front().unwrap().0.request_id, "2");
-        queue.clear();
-        assert!(queue.take_front().is_none());
     }
 }

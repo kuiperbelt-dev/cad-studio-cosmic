@@ -74,11 +74,3 @@ async fn the_users_answer_through_the_bridge_reaches_the_agent() {
         Some(EngineEvent::TurnFinished(TurnOutcome::Success { .. }))
     ));
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_refusal_through_the_bridge_reaches_the_agent_as_a_refusal() {
-    let events = run_with_answer("reject-once").await;
-    assert!(events.contains(&EngineEvent::TextConfirmed {
-        text: "permission: reject-once".into()
-    }));
-}

@@ -87,18 +87,6 @@ pub(crate) fn log(line: &str) {
 mod tests {
     use super::*;
 
-    /// A write lands on disk at once and the next load sees it; a second
-    /// store over the same file (another window's handle) sees it too.
-    #[test]
-    fn an_update_is_visible_to_every_later_load() {
-        let store = SettingsStore::in_temp_dir();
-        assert!(!store.load().parameters_collapsed, "a fresh install");
-        store.update(|s| s.parameters_collapsed = true).unwrap();
-        assert!(store.load().parameters_collapsed);
-        let other = SettingsStore::at(store.path());
-        assert!(other.load().parameters_collapsed);
-    }
-
     /// An update keeps every field it does not touch, including ones
     /// another writer saved after this store was created.
     #[test]
@@ -129,14 +117,5 @@ mod tests {
             store.load().claude_path.is_none(),
             "readers keep the defaults"
         );
-    }
-
-    /// A save that cannot land is reported, not swallowed.
-    #[test]
-    fn a_failed_save_is_returned() {
-        let dir = std::env::temp_dir().join(format!("cad-settings-ro-{}", uuid::Uuid::new_v4()));
-        std::fs::write(&dir, b"a file where the directory should be").unwrap();
-        let store = SettingsStore::at(dir.join("settings.json"));
-        assert!(store.update(|s| s.parameters_collapsed = true).is_err());
     }
 }

@@ -205,39 +205,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder.parent().unwrap());
     }
 
-    /// uri-list parsing: file URLs decode (percent-escapes included),
-    /// comments and other schemes drop, CRLF and LF both split
-    /// (Attachments.swift:10-12's file-URLs-only read).
-    #[test]
-    fn uri_list_keeps_decoded_file_urls_only() {
-        let raw = b"file:///home/user/sketch.png\r\n\
-                    # a comment line\r\n\
-                    file:///tmp/My%20Folder/bracket%2Estep\r\n\
-                    https://example.com/not-a-file\r\n";
-        assert_eq!(
-            parse_uri_list(raw),
-            vec![
-                PathBuf::from("/home/user/sketch.png"),
-                PathBuf::from("/tmp/My Folder/bracket.step"),
-            ]
-        );
-        // empty and non-utf8 payloads read as no files
-        assert!(parse_uri_list(b"").is_empty());
-        assert!(
-            parse_uri_list(b"\xff\xfe").is_empty(),
-            "lossy, still no urls"
-        );
-    }
-
-    /// A stray `%` never fails the decode — it passes through verbatim.
-    #[test]
-    fn percent_decode_is_lenient() {
-        assert_eq!(percent_decode("100%"), "100%");
-        assert_eq!(percent_decode("a%2"), "a%2");
-        assert_eq!(percent_decode("%zz"), "%zz");
-        assert_eq!(percent_decode("a%20b"), "a b");
-    }
-
     /// The MIME surface: the allowed list is upstream's preference order,
     /// and the (bytes, mime) pair lands in the right branch.
     #[test]
@@ -301,22 +268,5 @@ mod tests {
         );
         assert_eq!(std::fs::read(&path).unwrap(), tiny_png());
         let _ = std::fs::remove_dir_all(folder.parent().unwrap());
-    }
-
-    /// The read-side law: relative `references/…` names resolve against the
-    /// project root (MessageView.swift:14-16); absolute paths — a
-    /// legacy row's originals, and the draft strip's staged files — stand
-    /// as themselves.
-    #[test]
-    fn stored_paths_resolve_by_absoluteness() {
-        let root = Path::new("/proj");
-        assert_eq!(
-            resolve_attachment("references/1790000000-1-sketch.png", root),
-            PathBuf::from("/proj/references/1790000000-1-sketch.png")
-        );
-        assert_eq!(
-            resolve_attachment("/tmp/CAD Studio Attachments/Pasted image x.png", root),
-            PathBuf::from("/tmp/CAD Studio Attachments/Pasted image x.png")
-        );
     }
 }

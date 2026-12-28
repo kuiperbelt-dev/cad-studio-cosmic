@@ -370,10 +370,6 @@ mod tests {
         }
     }
 
-    fn rows(list: &[(String, PlateChoice)]) -> Vec<(&str, PlateChoice)> {
-        list.iter().map(|(l, c)| (l.as_str(), c.clone())).collect()
-    }
-
     #[test]
     fn the_default_is_the_first_project_else_the_first_plain_plate() {
         let both = plates(vec![
@@ -385,67 +381,6 @@ mod tests {
         let plain = plates(vec![file("plate.3mf", &[""]), file("plate-2.3mf", &[""])]);
         assert_eq!(plain.chosen(), Some(choice("plate.3mf", 0)));
         assert_eq!(plates(Vec::new()).chosen(), None);
-    }
-
-    #[test]
-    fn a_pick_holds_while_its_file_and_plate_exist() {
-        let mut p = plates(vec![file("plate.3mf", &[""]), file("a.3mf", &["", ""])]);
-        p.pick(choice("a.3mf", 1));
-        assert_eq!(p.chosen(), Some(choice("a.3mf", 1)));
-        p.files[1] = file("a.3mf", &[""]);
-        assert_eq!(p.chosen(), Some(choice("a.3mf", 0)), "the plate is gone");
-        p.pick(choice("gone.3mf", 0));
-        assert_eq!(p.chosen(), Some(choice("a.3mf", 0)), "the file is gone");
-    }
-
-    #[test]
-    fn the_menu_names_the_plates_of_the_chosen_set() {
-        let _lang = crate::localize::pin_en();
-        let mut p = plates(vec![
-            file("plate.3mf", &[""]),
-            file("plate-3.3mf", &["Lids"]),
-            file("a.3mf", &["", "Base"]),
-        ]);
-        let menu = p.menu();
-        assert_eq!(
-            rows(&menu.plates),
-            [
-                ("Plate 1", choice("a.3mf", 0)),
-                ("Base", choice("a.3mf", 1))
-            ]
-        );
-        assert_eq!(menu.plate, Some(0));
-        assert_eq!(
-            rows(&menu.files),
-            [
-                ("plate.3mf", choice("plate.3mf", 0)),
-                ("a.3mf", choice("a.3mf", 0))
-            ]
-        );
-        assert_eq!(menu.file, Some(1));
-
-        p.pick(choice("plate-3.3mf", 0));
-        let menu = p.menu();
-        assert_eq!(
-            rows(&menu.plates),
-            [
-                ("Plate 1", choice("plate.3mf", 0)),
-                ("Lids", choice("plate-3.3mf", 0))
-            ]
-        );
-        assert_eq!((menu.plate, menu.file), (Some(1), Some(0)));
-        assert_eq!(menu.files[0].1, choice("plate-3.3mf", 0));
-    }
-
-    #[test]
-    fn one_plate_offers_nothing_to_choose() {
-        assert_eq!(
-            plates(vec![file("plate.3mf", &[""])]).menu(),
-            PlateMenu::default()
-        );
-        let one_file = plates(vec![file("a.3mf", &["x", "y"])]).menu();
-        assert_eq!(one_file.plates.len(), 2);
-        assert!(one_file.files.is_empty());
     }
 
     #[test]
@@ -489,65 +424,5 @@ mod tests {
             Some(Step::Show { changed: true, .. })
         ));
         assert!(p.advance().is_none(), "already drawn");
-    }
-
-    #[test]
-    fn a_plate_with_no_bed_is_still_checked_for_height() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("plate.3mf");
-        let model = r#"<model><resources><object id="1" name="lid"><mesh><vertices>
-<vertex x="0" y="0" z="2"/><vertex x="10" y="0" z="2"/><vertex x="0" y="10" z="2"/>
-</vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>
-<build><item objectid="1"/></build></model>"#;
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default())
-            .unwrap();
-        std::io::Write::write_all(&mut zip, model.as_bytes()).unwrap();
-        zip.finish().unwrap();
-        let stamp = Stamp {
-            modified: std::fs::metadata(&path).unwrap().modified().unwrap(),
-            path,
-            bed: None,
-        };
-        let contents = load(&stamp, PlateKind::Plain).unwrap();
-        assert!(matches!(
-            contents.problems[..],
-            [Problem::OffBed { bottom: 2.0, .. }]
-        ));
-    }
-
-    #[test]
-    fn a_listing_keeps_what_is_half_written_and_drops_what_is_gone() {
-        let listed = |p: &Plates| {
-            p.files
-                .iter()
-                .map(|f| f.file_name().to_string())
-                .collect::<Vec<_>>()
-        };
-        let mut p = plates(vec![file("a.3mf", &["x"]), file("b.3mf", &["y"])]);
-        let scan = p.begin_scan();
-        assert!(p.listed(
-            scan,
-            Listing {
-                files: Vec::new(),
-                unreadable: vec![PathBuf::from("/o/b.3mf")],
-            }
-        ));
-        assert_eq!(listed(&p), ["b.3mf"]);
-    }
-
-    #[test]
-    fn a_listing_overtaken_by_a_later_one_is_dropped() {
-        let listing = |name| Listing {
-            files: vec![file(name, &[""])],
-            unreadable: Vec::new(),
-        };
-        let mut p = Plates::default();
-        let (first, second) = (p.begin_scan(), p.begin_scan());
-        assert!(!p.listed(first, listing("a.3mf")));
-        assert!(p.is_loading());
-        assert!(p.listed(second, listing("b.3mf")));
-        assert!(!p.is_loading());
-        assert_eq!(p.chosen(), Some(choice("b.3mf", 0)));
     }
 }

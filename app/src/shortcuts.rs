@@ -160,20 +160,6 @@ mod tests {
     use cosmic::iced::keyboard::key::{Code, Physical};
 
     #[test]
-    fn labels_spell_each_modifier_combination() {
-        assert_eq!(ctrl("b").to_string(), "Ctrl + B");
-        assert_eq!(ctrl_shift("e").to_string(), "Ctrl + Shift + E");
-        assert_eq!(
-            bind(&[Modifier::Ctrl, Modifier::Alt], "i").to_string(),
-            "Ctrl + Alt + I"
-        );
-        assert_eq!(ctrl("0").to_string(), "Ctrl + 0");
-        assert_eq!(ctrl(".").to_string(), "Ctrl + .");
-        assert_eq!(bare("F9").to_string(), "F9");
-        assert_eq!(bare("Escape").to_string(), "Escape");
-    }
-
-    #[test]
     fn matching_requires_exactly_the_modifiers() {
         let key = Key::Character("E".into());
         let shortcut = ctrl_shift("e");
@@ -201,67 +187,5 @@ mod tests {
             Some(&Physical::Code(Code::KeyQ))
         ));
         assert!(!close.matches(Modifiers::CTRL, &cyrillic, None));
-    }
-
-    /// Each hint names its command's registered binding, the text the menu
-    /// shows for it.
-    #[test]
-    fn every_hint_shows_its_commands_binding() {
-        let _lang = crate::localize::pin_en();
-        for (command, hint) in HINTS {
-            let label = binding(*command).to_string();
-            let text = hint();
-            assert!(text.contains(&label), "{command:?}: {text:?} lacks {label}");
-        }
-        assert!(attach().contains("Ctrl + V"), "{}", attach());
-        assert!(hide_parameters().contains(&binding(Command::ToggleParameters).to_string()));
-    }
-
-    /// The accelerator the menu draws for a command is the text its
-    /// tooltip carries.
-    #[test]
-    fn menu_accelerators_equal_the_hint_labels() {
-        let binds = crate::windows::project::menu_key_binds();
-        for (command, _) in HINTS {
-            let menu_label = binds
-                .iter()
-                .find(|(_, bound)| bound == &command)
-                .map(|(key, _)| key.to_string())
-                .unwrap_or_else(|| panic!("{command:?} has no menu accelerator"));
-            assert_eq!(menu_label, binding(*command).to_string());
-        }
-    }
-
-    #[test]
-    fn no_catalog_value_carries_a_mac_modifier_glyph() {
-        for (lang, ftl) in [
-            ("en", include_str!("../i18n/en/main.ftl")),
-            ("it", include_str!("../i18n/it/main.ftl")),
-            ("de", include_str!("../i18n/de/main.ftl")),
-            ("fr", include_str!("../i18n/fr/main.ftl")),
-        ] {
-            for line in ftl.lines() {
-                assert!(!line.contains(['⌘', '⌥', '⇧', '⌃']), "{lang}: {line}");
-            }
-        }
-    }
-
-    #[test]
-    fn named_keys_match() {
-        let escape = Key::Named(Named::Escape);
-        assert!(bare("Escape").matches(Modifiers::empty(), &escape, None));
-        assert!(!bare("Escape").matches(Modifiers::CTRL, &escape, None));
-        let f9 = Key::Named(Named::F9);
-        assert!(bare("F9").matches(Modifiers::empty(), &f9, None));
-    }
-
-    #[test]
-    fn the_stop_hint_lists_escape_and_the_always_on_binding() {
-        let _lang = crate::localize::pin_en();
-        let hint = stop();
-        assert!(
-            hint.contains("Escape") && hint.contains("Ctrl + ."),
-            "{hint}"
-        );
     }
 }

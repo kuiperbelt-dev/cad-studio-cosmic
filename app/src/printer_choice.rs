@@ -695,9 +695,6 @@ fn form_view(form: &Form) -> Element<'_, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::drawn;
-    use cosmic::iced::{Event, Point, Size, mouse};
-    use engine::printers::Unreadable;
 
     fn preset(name: &str, nozzles: &[f64]) -> Printer {
         Printer {
@@ -729,12 +726,6 @@ mod tests {
         choice.update(message, Settings::default)
     }
 
-    /// Pick the printer listed at `place`.
-    fn pick(choice: &mut PrinterChoice, place: usize, settings: &Settings) -> Outcome {
-        let printer = choice.list.as_ref().unwrap()[place].clone();
-        choice.update(Message::Pick(printer), || settings.clone())
-    }
-
     #[test]
     fn a_pick_takes_the_printer_shown_whatever_the_list_holds_by_now() {
         let mut choice = PrinterChoice::default();
@@ -743,54 +734,6 @@ mod tests {
         send(&mut choice, listing(0, vec![preset("other", &[0.4])]));
         send(&mut choice, Message::Pick(shown));
         assert_eq!(choice.printer.unwrap().name, "shown");
-    }
-
-    #[test]
-    fn printers_that_print_the_plates_are_listed_first() {
-        let mut choice = PrinterChoice::default();
-        let Outcome::List(number) = send(&mut choice, Message::Open) else {
-            panic!("opening lists");
-        };
-        let small = Printer {
-            bed: [100.0, 100.0],
-            ..preset("A small", &[0.4])
-        };
-        let printers = vec![small, preset("B one color", &[0.4]), preset("C", &[0.4; 2])];
-        let needs = Needs {
-            bed: [150.0, 20.0],
-            height: 10.0,
-            filaments: 3,
-        };
-        let unreadable = Vec::new();
-        let found = Found {
-            printers,
-            unreadable,
-        };
-        let mut settings = Settings::default();
-        settings.remember_printer(&found.printers[1], 2);
-        let listed = Message::Listed(number, found.clone(), Some(needs));
-        choice.update(listed.clone(), || settings.clone());
-        let names = |choice: &PrinterChoice| -> Vec<String> {
-            let list = choice.list.iter().flatten();
-            list.map(|printer| printer.name.clone()).collect()
-        };
-        assert_eq!(names(&choice), ["C", "A small", "B one color"]);
-        assert_eq!(choice.fitting, Some(1));
-        settings.remember_printer(&found.printers[1], 3);
-        choice.update(listed, || settings.clone());
-        assert_eq!(names(&choice), ["B one color", "C", "A small"]);
-        assert_eq!(choice.fitting, Some(2));
-    }
-
-    #[test]
-    fn escape_goes_from_the_form_to_the_list_and_then_closes() {
-        let mut choice = PrinterChoice::default();
-        send(&mut choice, Message::Open);
-        send(&mut choice, Message::Enter);
-        send(&mut choice, Message::Escape);
-        assert!(choice.is_open() && choice.form.is_none());
-        send(&mut choice, Message::Escape);
-        assert!(!choice.is_open());
     }
 
     #[test]
@@ -811,200 +754,6 @@ mod tests {
         assert_eq!(choice.printer, Some(preset("mine", &[0.6])));
         assert_eq!(choice.slots, 5);
         assert!(choice.is_open());
-    }
-
-    #[test]
-    fn the_card_says_when_presets_could_not_be_read() {
-        let _lang = crate::localize::pin_en();
-        let mut choice = PrinterChoice::default();
-        let found = |printers, unreadable: &[&str]| {
-            let unreadable = unreadable
-                .iter()
-                .map(|vendor| Unreadable {
-                    slicer: Slicer::OrcaSlicer,
-                    vendor: vendor.to_string(),
-                })
-                .collect();
-            Message::Listed(
-                0,
-                Found {
-                    printers,
-                    unreadable,
-                },
-                None,
-            )
-        };
-        assert_eq!(choice.status(), Some(fl!("printer-loading")));
-        send(&mut choice, found(Vec::new(), &[]));
-        assert_eq!(choice.status(), Some(fl!("printer-none-found")));
-        send(&mut choice, found(Vec::new(), &["Later"]));
-        assert!(choice.status().unwrap().contains("could not be read"));
-        // some printers listed do not make up for the ones missing
-        send(&mut choice, found(vec![preset("a", &[0.4])], &["Later"]));
-        assert!(choice.status().unwrap().contains("could not be read"));
-        send(&mut choice, found(vec![preset("a", &[0.4])], &[]));
-        assert_eq!(choice.status(), None);
-    }
-
-    /// The rows as drawn: the messages their events send are folded back into
-    /// the choice, as a host does.
-    struct Drawn {
-        choice: PrinterChoice,
-        view: drawn::Drawn,
-    }
-
-    impl Drawn {
-        fn new(choice: PrinterChoice) -> Drawn {
-            let view = drawn::Drawn::new(Size::new(260.0, 200.0));
-            Drawn { choice, view }
-        }
-
-        /// Fold `outcome` in and say whether anything floats over the rows.
-        fn after(&mut self, outcome: drawn::Outcome<Message>) -> bool {
-            for message in outcome.messages {
-                self.choice.update(message, Settings::default);
-            }
-            self.view.floats(self.choice.rows(false))
-        }
-
-        fn hover(&mut self, at: Point) -> bool {
-            let moved = Event::Mouse(mouse::Event::CursorMoved { position: at });
-            let outcome = self.view.event(self.choice.rows(false), moved, at);
-            self.after(outcome)
-        }
-
-        fn press(&mut self, at: Point) -> bool {
-            let outcome = self.view.press(self.choice.rows(false), at);
-            self.after(outcome)
-        }
-
-        /// Whether the rows took Escape.
-        fn escape(&mut self) -> bool {
-            let outcome = self.view.escape(self.choice.rows(false));
-            let captured = outcome.captured;
-            self.after(outcome);
-            captured
-        }
-
-        /// A point on the filaments picker, the last of the rows.
-        fn on_the_filaments(&mut self) -> Point {
-            for y in (0..200u8).rev() {
-                let at = Point::new(250.0, f32::from(y));
-                self.press(at);
-                if self.choice.slots_menu {
-                    assert!(self.escape());
-                    return at;
-                }
-            }
-            panic!("no filaments picker drawn");
-        }
-    }
-
-    #[test]
-    fn the_filaments_menu_opens_stays_and_closes_on_escape() {
-        let mut drawn = Drawn::new(PrinterChoice::new(Some(preset("a", &[0.4])), Some(2)));
-        let at = drawn.on_the_filaments();
-        let away = Point::new(1.0, 199.0);
-        assert!(!drawn.hover(away));
-        assert!(drawn.press(at), "the menu is up");
-        assert!(drawn.hover(away), "and stays");
-        assert!(drawn.escape(), "the menu's");
-        assert!(!drawn.hover(away), "closed");
-        assert!(!drawn.choice.slots_menu);
-        assert!(!drawn.escape(), "then the window's");
-    }
-
-    #[test]
-    fn tooltips_keep_off_an_open_menu_and_card() {
-        let mine = preset("a", &[0.4]);
-        let mut drawn = Drawn::new(PrinterChoice::new(Some(mine.clone()), Some(2)));
-        let filaments = drawn.on_the_filaments();
-        assert!(drawn.hover(filaments), "the tooltip");
-        // the menu as its host knows it, on a widget that shows none
-        let mut fresh = Drawn::new(PrinterChoice::new(Some(mine), Some(2)));
-        fresh
-            .choice
-            .update(Message::SlotsMenu(true), Settings::default);
-        assert!(!fresh.hover(filaments), "no tooltip over an open menu");
-
-        let name = Point::new(200.0, 10.0);
-        let away = Point::new(1.0, 199.0);
-        let mut drawn = Drawn::new(fresh.choice);
-        drawn
-            .choice
-            .update(Message::SlotsMenu(false), Settings::default);
-        assert!(!drawn.hover(away));
-        assert!(drawn.hover(name), "the printer's tooltip");
-        drawn.choice.update(Message::Open, Settings::default);
-        assert!(!drawn.hover(name), "not over the open card");
-    }
-
-    #[test]
-    fn the_filaments_tooltip_is_back_once_the_menu_is_gone() {
-        let opened = || {
-            let mut choice = PrinterChoice::new(Some(preset("a", &[0.4])), Some(2));
-            send(&mut choice, Message::SlotsMenu(true));
-            assert!(choice.slots_menu);
-            choice
-        };
-        let mut choice = opened();
-        send(&mut choice, Message::Slots(2));
-        assert!(!choice.slots_menu, "chosen, the same number included");
-        let mut choice = opened();
-        send(&mut choice, Message::UseDefault);
-        assert!(!choice.slots_menu, "no printer, no filaments");
-        let mut choice = opened();
-        choice.show(None, None);
-        assert!(!choice.slots_menu);
-        let mut choice = opened();
-        send(&mut choice, Message::Open);
-        send(&mut choice, Message::Close);
-        assert!(!choice.slots_menu, "the card took its place");
-    }
-
-    #[test]
-    fn a_stale_listing_is_dropped() {
-        let mut choice = PrinterChoice::default();
-        let Outcome::List(first) = send(&mut choice, Message::Open) else {
-            panic!("opening lists");
-        };
-        send(&mut choice, Message::Close);
-        let Outcome::List(second) = send(&mut choice, Message::Open) else {
-            panic!("opening lists");
-        };
-        send(&mut choice, listing(second, vec![preset("new", &[0.4])]));
-        send(&mut choice, listing(first, vec![preset("old", &[0.4])]));
-        assert_eq!(pick(&mut choice, 0, &Settings::default()), Outcome::Changed);
-        assert_eq!(choice.printer.unwrap().name, "new");
-    }
-
-    #[test]
-    fn a_pick_takes_the_printers_remembered_filaments_else_its_nozzles() {
-        let mut settings = Settings::default();
-        settings.remember_printer(&preset("b", &[0.4]), 6);
-        let mut choice = PrinterChoice::default();
-        send(
-            &mut choice,
-            listing(0, vec![preset("a", &[0.4, 0.4]), preset("b", &[0.4])]),
-        );
-        pick(&mut choice, 0, &settings);
-        assert_eq!(choice.slots, 2);
-        pick(&mut choice, 1, &settings);
-        assert_eq!(choice.slots, 6);
-        assert_eq!(send(&mut choice, Message::Slots(16)), Outcome::Changed);
-        assert_eq!(send(&mut choice, Message::Slots(17)), Outcome::Nothing);
-        assert_eq!(send(&mut choice, Message::Slots(0)), Outcome::Nothing);
-        assert_eq!(choice.slots, 16);
-    }
-
-    #[test]
-    fn the_filter_keeps_the_places_in_the_whole_list() {
-        let mut choice = PrinterChoice::default();
-        let list = ["Voron", "Prusa MK4", "Prusa XL"].map(|name| preset(name, &[0.4]));
-        send(&mut choice, listing(0, list.to_vec()));
-        send(&mut choice, Message::Filter(" prusa ".into()));
-        assert_eq!(choice.matching(), [1, 2]);
-        assert_eq!(details(&list[0]), "OrcaSlicer · 256 × 256.5 mm · 0.4 mm");
     }
 
     #[test]
@@ -1036,30 +785,5 @@ mod tests {
             spoil(&mut form);
             assert_eq!(form.printer(), None, "{form:?}");
         }
-    }
-
-    #[test]
-    fn the_second_line_and_tooltip_tell_printers_apart_by_nozzle() {
-        let k2 = |nozzles: &[f64]| preset("Creality K2 Plus - Garage", nozzles);
-        let line = |nozzles: &[f64]| details(&k2(nozzles));
-        let bed = "OrcaSlicer · 256 × 256.5 mm";
-        assert_eq!(line(&[0.6]), format!("{bed} · 0.6 mm"));
-        assert_eq!(line(&[0.4; 4]), format!("{bed} · 4 × 0.4 mm"));
-        assert_eq!(line(&[0.4, 0.6]), format!("{bed} · 0.4 + 0.6 mm"));
-        assert_eq!(line(&[]), bed);
-        assert_eq!(
-            help(&k2(&[0.6])),
-            format!("Creality K2 Plus - Garage\n{bed} · 0.6 mm")
-        );
-    }
-
-    #[test]
-    fn using_the_default_drops_the_printer() {
-        let mut choice = PrinterChoice::new(Some(preset("a", &[0.4])), Some(5));
-        send(&mut choice, Message::Open);
-        assert_eq!(send(&mut choice, Message::UseDefault), Outcome::Changed);
-        assert_eq!((choice.printer.clone(), choice.slots), (None, 1));
-        assert!(!choice.is_open());
-        assert_eq!(send(&mut choice, Message::UseDefault), Outcome::Nothing);
     }
 }

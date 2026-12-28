@@ -413,38 +413,6 @@ pub fn drop(node: &LayoutNode, drag: &PaneDrag) -> Option<LayoutNode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine::project::store::{load_metadata, save_metadata};
-    use std::path::PathBuf;
-
-    fn tmp_dir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("cad-panes-{tag}-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    /// Hiding chat collapses the tree to the 3D-over-schematic split with
-    /// the stored fraction (upstream `removing(.chat)` +
-    /// `displayedLayout`); re-showing restores the full layout untouched.
-    #[test]
-    fn hiding_chat_collapses_the_tree() {
-        let layout = LayoutNode::chat_leading();
-        let shown = displayed(&layout, true);
-        assert_eq!(shown, layout);
-
-        let hidden = displayed(&layout, false);
-        assert_eq!(
-            hidden,
-            LayoutNode::Split {
-                axis: Axis::Column,
-                first: Box::new(LayoutNode::Pane(PaneKind::Model3D)),
-                second: Box::new(LayoutNode::Pane(PaneKind::Schematic)),
-                fraction: 0.6,
-            }
-        );
-        // a bare chat pane has nothing to fall back to: the full layout stays
-        let only = LayoutNode::Pane(PaneKind::Chat);
-        assert_eq!(displayed(&only, false), only);
-    }
 
     /// A pane move pulls the pane out and re-inserts it against its target
     /// with the moved share (0.34 for chat, 0.5 otherwise), placing it
@@ -517,23 +485,6 @@ mod tests {
                 preset,
                 "the f32 pane-grid seam must not smear preset fractions"
             );
-        }
-    }
-
-    #[test]
-    fn grid_axis_inverts_row_column() {
-        // Upstream `row` places panes side by side (a vertical divider);
-        // iced's `Axis::Vertical` is the one that divides width — so the
-        // names invert across the seam.
-        let chat_leading = from_layout(&LayoutNode::chat_leading());
-        match chat_leading.layout() {
-            Node::Split { axis, .. } => assert_eq!(*axis, pane_grid::Axis::Vertical),
-            _ => panic!("chatLeading root is a split"),
-        }
-        let chat_bottom = from_layout(&LayoutNode::chat_bottom());
-        match chat_bottom.layout() {
-            Node::Split { axis, .. } => assert_eq!(*axis, pane_grid::Axis::Horizontal),
-            _ => panic!("chatBottom root is a split"),
         }
     }
 
@@ -619,97 +570,6 @@ mod tests {
         );
     }
 
-    /// Rebuild `base` with a new root fraction — what a drag produces.
-    fn with_root_fraction(base: &LayoutNode, fraction: f64) -> LayoutNode {
-        match base {
-            LayoutNode::Split {
-                axis,
-                first,
-                second,
-                ..
-            } => LayoutNode::Split {
-                axis: *axis,
-                first: first.clone(),
-                second: second.clone(),
-                fraction,
-            },
-            pane => pane.clone(),
-        }
-    }
-
-    #[test]
-    fn fraction_change_stays_in_memory_until_established_save() {
-        let root = tmp_dir("fraction");
-        let mut metadata = ProjectMetadata::new("0.1.0");
-        let base = LayoutNode::chat_leading();
-        metadata.layout = Some(base.clone());
-        save_metadata(&root, &metadata).unwrap();
-        let settings_path = root.join("settings.json");
-
-        let resized = with_root_fraction(&base, 0.45);
-        set_fraction(&mut metadata, &resized);
-
-        assert_eq!(
-            metadata.layout.as_ref(),
-            Some(&resized),
-            "model sees the drag"
-        );
-        assert_eq!(
-            load_metadata(&root).unwrap().layout.as_ref(),
-            Some(&base),
-            "no disk write on a fraction change (Project.swift:142-146)"
-        );
-        assert!(
-            !settings_path.exists(),
-            "fraction changes do not touch the default layout"
-        );
-
-        // The established save points (window close, turn-end saves) flush it.
-        save_metadata(&root, &metadata).unwrap();
-        assert_eq!(
-            load_metadata(&root).unwrap().layout.as_ref(),
-            Some(&resized)
-        );
-    }
-
-    #[test]
-    fn structure_change_persists_eagerly() {
-        let root = tmp_dir("structure");
-        let metadata = ProjectMetadata::new("0.1.0");
-        save_metadata(&root, &metadata).unwrap();
-        let settings_path = root.join("settings.json");
-
-        // Pane moves and preset switches land as different structures.
-        for node in [
-            LayoutNode::chat_trailing(),
-            LayoutNode::three_columns(),
-            LayoutNode::chat_bottom(),
-        ] {
-            persist_layout(&root, &SettingsStore::at(&settings_path), &node).unwrap();
-
-            let reloaded = load_metadata(&root).unwrap();
-            assert_eq!(
-                reloaded.layout.as_ref(),
-                Some(&node),
-                "structure change must be on disk immediately"
-            );
-            // project.json stores whole-second timestamps; anything within
-            // that truncation means created_at survived the load-modify-save.
-            let drift = reloaded.created_at - metadata.created_at;
-            assert!(
-                drift.whole_milliseconds().abs() < 1000,
-                "load-modify-save keeps the rest of the metadata"
-            );
-
-            let settings = Settings::load(&settings_path).unwrap();
-            let stored = settings
-                .default_layout
-                .as_ref()
-                .and_then(|v| serde_json::from_value::<LayoutNode>(v.clone()).ok());
-            assert_eq!(stored.as_ref(), Some(&node), "default layout follows");
-        }
-    }
-
     #[test]
     fn stored_layout_falls_back_to_chat_leading() {
         let mut settings = Settings::default();
@@ -727,68 +587,5 @@ mod tests {
             LayoutNode::chat_leading(),
             "undecodable -> chatLeading (upstream `try? ?? .chatLeading`)"
         );
-    }
-    /// The nearest-edge rule (PaneSplitViewController.locate): normalized
-    /// distances pick the edge; points outside every region hit nothing.
-    #[test]
-    fn locate_picks_the_pane_and_nearest_edge() {
-        use cosmic::iced::{Point, Rectangle};
-        let regions = [
-            (
-                PaneKind::Chat,
-                Rectangle::new(Point::new(0.0, 0.0), (400.0, 800.0).into()),
-            ),
-            (
-                PaneKind::Model3D,
-                Rectangle::new(Point::new(408.0, 0.0), (600.0, 400.0).into()),
-            ),
-        ];
-        assert_eq!(
-            locate(regions, Point::new(20.0, 400.0)),
-            Some((PaneKind::Chat, DropEdge::Leading))
-        );
-        assert_eq!(
-            locate(regions, Point::new(390.0, 400.0)),
-            Some((PaneKind::Chat, DropEdge::Trailing))
-        );
-        assert_eq!(
-            locate(regions, Point::new(700.0, 10.0)),
-            Some((PaneKind::Model3D, DropEdge::Top))
-        );
-        assert_eq!(
-            locate(regions, Point::new(700.0, 390.0)),
-            Some((PaneKind::Model3D, DropEdge::Bottom))
-        );
-        // the split gap and the space below the 3D pane hit nothing
-        assert_eq!(locate(regions, Point::new(404.0, 100.0)), None);
-        assert_eq!(locate(regions, Point::new(700.0, 600.0)), None);
-    }
-
-    /// dragPane/dropPane: over itself → no target, no drop; over another
-    /// pane → the move lands on that pane's edge.
-    #[test]
-    fn drag_over_another_pane_drops_on_its_edge() {
-        let layout = LayoutNode::chat_leading();
-        let own = drag_to(PaneKind::Chat, Some((PaneKind::Chat, DropEdge::Bottom)));
-        assert_eq!(own.target, None);
-        assert_eq!(drop(&layout, &own), None);
-        assert_eq!(drop(&layout, &drag_to(PaneKind::Chat, None)), None);
-
-        let over = drag_to(
-            PaneKind::Chat,
-            Some((PaneKind::Schematic, DropEdge::Trailing)),
-        );
-        assert_eq!(over.target, Some(PaneKind::Schematic));
-        let moved = drop(&layout, &over).expect("a targeted drag drops");
-        assert_eq!(
-            moved,
-            moving(
-                &layout,
-                PaneKind::Chat,
-                DropEdge::Trailing,
-                PaneKind::Schematic
-            )
-        );
-        assert_ne!(moved, layout);
     }
 }

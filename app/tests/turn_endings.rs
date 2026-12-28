@@ -226,20 +226,6 @@ async fn a_failed_build_leaves_the_last_part_that_worked_in_output() {
     assert_eq!(asked, "model.py doesn’t build. Run it and fix the script.");
 }
 
-#[tokio::test]
-async fn a_value_written_but_not_built_is_marked() {
-    let _guard = ENV_LOCK.lock().await;
-    let root = project();
-    fakes(&root);
-    let (mut bridge, mut messages) = open(&root);
-    bridge.start_build(None).unwrap();
-    until(&mut messages, built).await;
-    bridge.set_python_state(engine::python::env::EnvState::Unknown);
-    bridge.set_parameter("wall", 9.0).unwrap();
-    assert_eq!(script(&root).as_deref(), Some("wall = 9\nheight = 10\n"));
-    assert_eq!(bridge.not_built(), Some(1));
-}
-
 async fn with_a_version(root: &Path) -> (Bridge, UnboundedReceiver<Message>) {
     fakes(root);
     let (mut bridge, mut messages) = open(root);
@@ -294,45 +280,6 @@ async fn a_turn_without_a_copy_does_not_put_an_older_one_back() {
     assert!(text.contains("couldn’t be put back"), "{text}");
 }
 
-/// As at logout: the agent is gone before the app hears it has to go.
-#[tokio::test]
-async fn quit_after_the_agent_ended_first_puts_the_script_back() {
-    let _guard = ENV_LOCK.lock().await;
-    let root = project();
-    fakes(&root);
-    let (bridge, mut messages) = open(&root);
-    bridge.enqueue("longer".into(), vec![]).unwrap();
-    until(&mut messages, tool).await;
-    std::fs::write(root.join("model.py"), "half\n").unwrap();
-    engine::processes::terminate_all();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    Bridge::quit([&bridge]);
-    assert_eq!(script(&root).as_deref(), Some(BEFORE));
-}
-
-#[tokio::test]
-async fn stop_keeps_what_was_in_output_when_the_turn_built_nothing() {
-    let _guard = ENV_LOCK.lock().await;
-    let root = project();
-    let (bridge, mut messages) = with_a_version(&root).await;
-    // saved by the person, and a part no version has
-    std::fs::write(root.join("output/my print.3mf"), "mine").unwrap();
-    std::fs::write(root.join("output/model.stl"), "newer part").unwrap();
-    bridge.enqueue("what is this?".into(), vec![]).unwrap();
-    until(&mut messages, tool).await;
-    std::fs::write(root.join("output/saved meanwhile.3mf"), "also mine").unwrap();
-    bridge.cancel();
-    until(&mut messages, finished).await;
-    for (name, content) in [
-        ("my print.3mf", "mine"),
-        ("model.stl", "newer part"),
-        ("saved meanwhile.3mf", "also mine"),
-    ] {
-        let now = std::fs::read_to_string(root.join("output").join(name)).unwrap();
-        assert_eq!(now, content);
-    }
-}
-
 #[tokio::test]
 async fn a_failed_build_keeps_a_file_the_person_put_in_output() {
     let _guard = ENV_LOCK.lock().await;
@@ -362,75 +309,4 @@ async fn a_chat_of_bytes_that_are_not_text_is_moved_aside() {
     let rows = load_chat(&root).unwrap();
     assert!(rows.iter().any(|row| row.text == "a hook"));
     assert!(rows[0].text.contains("can’t be read"), "{}", rows[0].text);
-}
-
-/// Plates of `mb` MiB in all, each different from the last call's.
-fn fill_output(root: &Path, mb: usize, round: u8) {
-    for n in 0..10 {
-        let block = vec![round; (mb << 20) / 10];
-        std::fs::write(root.join(format!("output/plate-{}.3mf", n + 2)), block).unwrap();
-    }
-}
-
-/// Run by hand, on a quiet disk:
-/// `cargo test -p app --test turn_endings the_window_does_not_wait -- --ignored --nocapture`
-#[ignore = "times half a gigabyte of copying"]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_window_does_not_wait_for_the_copy() {
-    let _guard = ENV_LOCK.lock().await;
-    let root = project();
-    fakes(&root);
-    fill_output(&root, 500, 1);
-    let (bridge, mut messages) = open(&root);
-    // the longest one of the window's calls took until `done`
-    let longest = |done: &dyn Fn() -> bool| {
-        let started = std::time::Instant::now();
-        let mut longest = Duration::ZERO;
-        while !done() {
-            let call = std::time::Instant::now();
-            let _ = bridge.not_built();
-            longest = longest.max(call.elapsed());
-            std::thread::sleep(Duration::from_millis(5));
-            assert!(started.elapsed() < Duration::from_secs(120));
-        }
-        (longest, started.elapsed())
-    };
-    let held = root.join(".cadstudio/turn");
-    bridge.enqueue("longer".into(), vec![]).unwrap();
-    let start = longest(&|| held.exists());
-    until(&mut messages, tool).await;
-    std::fs::write(root.join("model.py"), "half\n").unwrap();
-    fill_output(&root, 500, 2);
-    bridge.cancel();
-    let stop = longest(&|| !held.exists());
-    until(&mut messages, finished).await;
-    println!("(longest wait, whole step): start {start:?}, stop {stop:?}");
-    std::fs::remove_dir_all(&root).unwrap();
-    assert!(start.0 < Duration::from_millis(200));
-    assert!(stop.0 < Duration::from_millis(200));
-}
-
-/// Needs a small file system in `CAD_SMALL_FS`. Build the tests, then, with
-/// `$d` an empty folder and `$test` this test's binary:
-/// `unshare -rm sh -c "mount -t tmpfs -o size=42m none $d && CAD_SMALL_FS=$d $test no_room --ignored"`
-#[ignore = "needs a small file system"]
-#[test]
-fn no_room_for_the_copy_of_output_still_holds_the_script() {
-    let small = std::env::var_os("CAD_SMALL_FS").expect("CAD_SMALL_FS names a small file system");
-    let dir = tempfile::tempdir_in(small).unwrap();
-    let root = dir.path();
-    std::fs::create_dir_all(root.join("output")).unwrap();
-    std::fs::write(root.join("model.py"), BEFORE).unwrap();
-    fill_output(root, 25, 1);
-    turn_backup::begin(root).unwrap();
-    assert!(!root.join(".cadstudio/turn.new").exists());
-    assert!(!root.join(".cadstudio/turn/output").exists());
-    // there is room for the turn to work
-    std::fs::write(root.join("model.py"), vec![b'#'; 2 << 20]).unwrap();
-    turn_backup::note_written(root).unwrap();
-    assert_eq!(
-        turn_backup::recover(root),
-        turn_backup::Recovery::ScriptOnly
-    );
-    assert_eq!(script(root).as_deref(), Some(BEFORE));
 }

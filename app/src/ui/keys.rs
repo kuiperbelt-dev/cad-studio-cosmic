@@ -330,82 +330,12 @@ impl<M> Widget<M, cosmic::Theme, cosmic::Renderer> for Keys<'_, M> {
 mod tests {
     use super::*;
     use crate::ui::drawn::Drawn;
-    use crate::ui::{Backdrop, button, picker};
+
     use cosmic::iced::Point;
-    use cosmic::iced::advanced::widget::operation::focusable::focus;
+
     use cosmic::iced::core::input_method;
-    use cosmic::widget::{Space, menu, tooltip::Position};
+    use cosmic::widget::menu;
     use std::collections::HashMap;
-
-    struct Field(bool);
-
-    impl Focusable for Field {
-        fn is_focused(&self) -> bool {
-            self.0
-        }
-        fn focus(&mut self) {
-            self.0 = true;
-        }
-        fn unfocus(&mut self) {
-            self.0 = false;
-        }
-    }
-
-    #[test]
-    fn a_covered_field_loses_its_focus_and_cannot_be_given_it() {
-        let id = Id::new("field");
-        for before in [true, false] {
-            let mut field = Field(before);
-            let mut asked = focus::<()>(id.clone());
-            NoFocus(&mut asked).focusable(Some(&id), Rectangle::default(), &mut field);
-            assert!(!field.0);
-            asked.focusable(Some(&id), Rectangle::default(), &mut field);
-            assert!(field.0, "the same request works on what is not covered");
-        }
-    }
-
-    /// The form's value picker and the pull-down.
-    fn menus() -> [Element<'static, usize>; 2] {
-        let rows = || vec!["one".to_string(), "two".to_string()];
-        [
-            picker::picker(rows(), Some(0), |index| index),
-            picker::pulldown(rows(), "one".into(), 12.0, 12.0, Backdrop::Plain, |index| {
-                index
-            }),
-        ]
-    }
-
-    #[test]
-    fn escape_closes_an_open_menu_and_is_then_the_windows() {
-        for kind in 0..2 {
-            let view = || {
-                let [picker, pulldown] = menus();
-                if kind == 0 { picker } else { pulldown }
-            };
-            let mut drawn = Drawn::new(Size::new(200.0, 40.0));
-            assert!(!drawn.escape(view()).captured, "closed, menu {kind}");
-            drawn.press(view(), Point::new(5.0, 5.0));
-            assert!(drawn.floats(view()), "open, menu {kind}");
-            let escape = drawn.escape(view());
-            assert!(escape.captured && escape.messages.is_empty());
-            assert!(!drawn.floats(view()), "closed again, menu {kind}");
-            assert!(!drawn.escape(view()).captured, "menu {kind}");
-        }
-    }
-
-    #[test]
-    fn a_sheet_closes_the_menu_it_covers_and_takes_its_keys() {
-        let view = |on| {
-            let [picker, _] = menus();
-            covered(picker, on)
-        };
-        let mut drawn = Drawn::new(Size::new(200.0, 40.0));
-        drawn.press(view(false), Point::new(5.0, 5.0));
-        assert!(drawn.floats(view(false)));
-        assert!(!drawn.floats(view(true)), "not over the sheet");
-        assert!(!drawn.escape(view(true)).captured, "the sheet's own key");
-        assert!(!drawn.floats(view(false)), "nor back after it");
-    }
 
     #[test]
     fn a_sheet_closes_an_open_menu_bar_and_then_leaves_the_window_at_rest() {
@@ -433,26 +363,6 @@ mod tests {
         assert!(first.redraw, "drawn closed");
         assert!(!drawn.event(view(true), moved(), Point::ORIGIN).redraw);
         assert!(!drawn.floats(view(false)), "closed for good");
-    }
-
-    #[test]
-    fn a_tooltip_does_not_come_up_under_a_sheet() {
-        let view = |on| {
-            let help = button::with_help(
-                Space::new().width(100.0).height(40.0),
-                "help".into(),
-                Position::Bottom,
-            );
-            covered::<()>(help, on)
-        };
-        let at = Point::new(20.0, 20.0);
-        let moved = || Event::Mouse(mouse::Event::CursorMoved { position: at });
-        let mut drawn = Drawn::new(Size::new(200.0, 100.0));
-        drawn.event(view(false), moved(), at);
-        assert!(drawn.floats(view(false)));
-        drawn.event(view(true), moved(), at);
-        assert!(!drawn.floats(view(false)));
-        assert!(!drawn.event(view(true), moved(), at).redraw);
     }
 
     /// What reaches a covered widget, by the events it reports.

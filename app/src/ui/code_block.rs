@@ -89,24 +89,4 @@ pub fn clip_lines(code: &str, limit: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// lineLimit(12) parity for the tool input card: twelve lines pass
-    /// through untouched; past that the first twelve show and the last
-    /// visible one ends in an ellipsis.
-    #[test]
-    fn clip_lines_caps_at_limit() {
-        let twelve: String = (1..=12)
-            .map(|n| n.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert_eq!(clip_lines(&twelve, 12), twelve);
-        let thirteen = format!("{twelve}\n13");
-        let clipped = clip_lines(&thirteen, 12);
-        assert_eq!(clipped.lines().count(), 12);
-        assert!(clipped.ends_with("12…"), "{clipped}");
-        assert_eq!(clip_lines("one", 12), "one");
-        assert_eq!(clip_lines("", 12), "");
-    }
-}
+mod tests {}

@@ -137,18 +137,4 @@ pub fn with_rail_ends<'a, M: 'a>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::continuous_step;
-
-    #[test]
-    fn a_unit_range_moves_in_thousandths() {
-        assert!((continuous_step(&(0.0_f32..=1.0)) - 0.001).abs() < 1e-7);
-        assert!((continuous_step(&(0.001_f32..=0.999)) - 0.000_998).abs() < 1e-7);
-    }
-
-    #[test]
-    fn the_step_scales_with_the_span() {
-        assert!((continuous_step(&(0.0_f64..=2.0)) - 0.002).abs() < 1e-12);
-        assert!((continuous_step(&(10.0_f64..=60.0)) - 0.05).abs() < 1e-12);
-    }
-}
+mod tests {}

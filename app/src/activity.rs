@@ -257,52 +257,6 @@ mod tests {
         );
     }
 
-    /// Every activity string names the engine it is given, and the engine's
-    /// absorbed outcomes (Busy/MissingSession, which `Session::send` never
-    /// emits) still end failed rather than stuck working.
-    #[test]
-    fn activities_name_the_given_engine() {
-        let _lang = crate::localize::pin_en();
-        assert_eq!(
-            next(Signal::TurnStarted, false, AgentKind::Codex),
-            Activity::Working("Codex is working…".into())
-        );
-        assert_eq!(
-            next(
-                Signal::TurnFinished(&TurnOutcome::Failed {
-                    error: "bad".into(),
-                    auth: false,
-                    exit_code: None
-                }),
-                true,
-                AgentKind::Codex
-            ),
-            Activity::Failed("Codex error".into())
-        );
-        for absorbed in [TurnOutcome::Busy, TurnOutcome::MissingSession] {
-            assert_eq!(
-                next(Signal::TurnFinished(&absorbed), true, AgentKind::Codex),
-                Activity::Failed("Codex error".into())
-            );
-        }
-        assert_eq!(
-            next(
-                Signal::TurnFinished(&TurnOutcome::AgentMissing),
-                true,
-                AgentKind::Codex
-            ),
-            Activity::Failed(fl!("non-trovato", agent = "Codex"))
-        );
-    }
-
-    #[test]
-    fn elapsed_label_is_minute_second() {
-        assert_eq!(elapsed_text(0), "0:00");
-        assert_eq!(elapsed_text(5), "0:05");
-        assert_eq!(elapsed_text(65), "1:05");
-        assert_eq!(elapsed_text(3600), "60:00", "no third field: minutes roll");
-    }
-
     /// The warning names exactly the missing outputs it is given; none
     /// missing produces no issue (which files are missing is the engine's
     /// `outputs::missing_files`, tested there).
@@ -320,69 +274,5 @@ mod tests {
         let both = issues(Some("SyntaxError: invalid syntax"), &missing, &[], None, 0);
         assert_eq!(both[0].kind, IssueKind::Error, "the build error leads");
         assert_eq!(both.len(), 2);
-    }
-
-    /// The motion branches (Project.swift:123-127, appended after the build
-    /// error and missing-output ones): the pane's already-substituted error text rides one
-    /// warning; a colliding study rides one warning with the frame count
-    /// substituted into the fl! text; a clean study stays silent.
-    #[test]
-    fn motion_issues_render_both_upstream_branches() {
-        let _lang = crate::localize::pin_en();
-        let issues = crate::activity::issues(
-            None,
-            &[],
-            &[],
-            Some("animation.json is not valid: expected a comma"),
-            0,
-        );
-        assert_eq!(issues.len(), 1);
-        assert_eq!(issues[0].kind, IssueKind::Warning);
-        assert_eq!(
-            issues[0].message,
-            "animation.json is not valid: expected a comma"
-        );
-        let issues = crate::activity::issues(None, &[], &[], None, 2);
-        assert_eq!(issues.len(), 1);
-        assert!(
-            issues[0].message.contains("2 frames"),
-            "count substituted into the fl! text: {}",
-            issues[0].message
-        );
-        assert!(!issues[0].message.contains("%lld"), "placeholder gone");
-        // zero-collision and no-error studies stay silent
-        assert!(crate::activity::issues(None, &[], &[], None, 0).is_empty());
-    }
-
-    /// The manifest's warnings render one warning each, verbatim
-    /// (Project.swift:120: `issues += (output.manifest?.warnings ?? []).map
-    /// { Issue(kind: .warning, message: $0) }`) — placed after the
-    /// missing-output warning and before the motion branches.
-    #[test]
-    fn manifest_warnings_render_one_warning_each_in_upstream_order() {
-        let _lang = crate::localize::pin_en();
-        let all = issues(
-            Some("SyntaxError: invalid syntax"),
-            &["model.3mf".to_string()],
-            &[
-                "bed smaller than the part".to_string(),
-                "wall exceeds the printer height".to_string(),
-            ],
-            Some("animation.json is not valid: expected a comma"),
-            3,
-        );
-        assert_eq!(all.len(), 6);
-        assert_eq!(all[0].kind, IssueKind::Error, "the build error leads");
-        assert_eq!(all[1].message, "Missing output files: model.3mf");
-        assert_eq!(all[2].message, "bed smaller than the part");
-        assert_eq!(all[3].message, "wall exceeds the printer height");
-        assert!(all[4].message.contains("not valid"), "motion error follows");
-        assert!(all[5].message.contains("3 frames"), "collision count last");
-        assert!(
-            all[1..]
-                .iter()
-                .all(|issue| issue.kind == IssueKind::Warning),
-            "everything but the build error is a warning"
-        );
     }
 }

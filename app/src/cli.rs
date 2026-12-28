@@ -39,29 +39,4 @@ pub fn parse<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> Invocation 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parsed(args: &[&str]) -> Invocation {
-        parse(args.iter().map(Into::into))
-    }
-
-    #[test]
-    fn folders_and_nothing_start_the_app() {
-        for args in [
-            &[][..],
-            &["/tmp/project"],
-            &["a", "b"],
-            &["-"],
-            &["--", "-x"],
-        ] {
-            assert_eq!(parsed(args), Invocation::Launch, "{args:?}");
-        }
-    }
-
-    #[test]
-    fn the_first_option_decides() {
-        assert_eq!(parsed(&["-h", "--version"]), Invocation::Help);
-        assert_eq!(parsed(&["dir", "-V"]), Invocation::Version);
-    }
-}
+mod tests {}

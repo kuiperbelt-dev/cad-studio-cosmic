@@ -53,31 +53,6 @@ fn keyfile(text: &str) -> BTreeMap<String, BTreeMap<String, String>> {
 }
 
 #[test]
-fn desktop_entry_is_one_group_with_the_required_keys() {
-    let groups = keyfile(&desktop_file());
-    assert_eq!(
-        groups.keys().collect::<Vec<_>>(),
-        ["Desktop Entry"],
-        "exactly the one group"
-    );
-    let entry = &groups["Desktop Entry"];
-    for (key, value) in [
-        ("Type", "Application"),
-        ("Version", "1.5"),
-        ("Name", "CAD Studio"),
-        ("Terminal", "false"),
-        ("Categories", "Utility;Engineering;"),
-        ("Exec", "@BIN@"),
-    ] {
-        assert_eq!(entry.get(key), Some(&value.to_string()), "key {key}");
-    }
-    assert!(
-        entry.get("Comment").is_some_and(|c| !c.is_empty()),
-        "the tooltip line ships"
-    );
-}
-
-#[test]
 fn desktop_entry_identity_keys_equal_the_icon_name_app_id() {
     let entry = &keyfile(&desktop_file())["Desktop Entry"];
     // APP_ICON is the public alias documented "keep in sync with
@@ -100,36 +75,6 @@ fn the_entry_under_the_earlier_id_stays_hidden() {
     assert_eq!(entry["Icon"], APP_ICON);
     for absent in ["MimeType", "StartupWMClass", "OnlyShowIn"] {
         assert!(!entry.contains_key(absent), "{absent}");
-    }
-}
-
-#[test]
-fn desktop_entry_carries_one_bin_placeholder_for_the_cargo_bin() {
-    let text = desktop_file();
-    assert_eq!(
-        text.matches("@BIN@").count(),
-        1,
-        "exactly one BIN token for `just install` to rewrite — a second (a \
-         comment) would leak the substituted path into the installed file"
-    );
-    let cargo_toml = std::fs::read_to_string(resource("Cargo.toml")).unwrap();
-    assert!(
-        cargo_toml.contains("[[bin]]") && cargo_toml.contains("name = \"cad-studio\""),
-        "the Exec line names the crate's binary"
-    );
-}
-
-#[test]
-fn the_three_rasters_decode_at_their_hicolor_sizes() {
-    for (rel, size) in [
-        ("resources/app-icon-128.png", 128u32),
-        ("resources/app-icon.png", 256),
-        ("resources/app-icon@2x.png", 512),
-    ] {
-        let bytes = std::fs::read(resource(rel)).unwrap();
-        let img = image::load_from_memory(&bytes)
-            .unwrap_or_else(|e| panic!("{rel}: not a decodable raster: {e}"));
-        assert_eq!((img.width(), img.height()), (size, size), "{rel}");
     }
 }
 

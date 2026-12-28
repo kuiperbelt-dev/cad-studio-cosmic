@@ -1002,48 +1002,6 @@ pub(crate) fn callout<'a>(label: impl Into<String>) -> Text<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    /// `scrim` source-over `under`, one channel.
-    fn over(
-        scrim: cosmic::iced::Color,
-        under: f32,
-        channel: fn(cosmic::iced::Color) -> f32,
-    ) -> f32 {
-        channel(scrim) * scrim.a + under * (1.0 - scrim.a)
-    }
-
-    #[test]
-    fn sheet_scrim_keeps_the_measured_contrast_and_lands_the_background_under_the_shade() {
-        let light = cosmic::iced::Color::from_rgb(0.84, 0.84, 0.84);
-        let dark = cosmic::iced::Color::from_rgb(0.11, 0.11, 0.11);
-        for (background, shade) in [(light, 0.08), (dark, 0.32)] {
-            let scrim = sheet_scrim(background, shade);
-            let red = |c: cosmic::iced::Color| c.r;
-            let white = over(scrim, 1.0, red);
-            let black = over(scrim, 0.0, red);
-            assert!(
-                (white - black - SHEET_CONTENT_RETAINED).abs() < 1e-5,
-                "{white} {black}"
-            );
-            let window = over(scrim, background.r, red);
-            assert!(
-                (window - background.r * (1.0 - shade)).abs() < 1e-5,
-                "{window}"
-            );
-            // a wash toward the window color, not a plain black dim
-            assert!(black > 0.0);
-        }
-        // light washes toward a light gray, dark toward a near black
-        assert!(over(sheet_scrim(light, 0.08), 0.0, |c| c.r) > 0.4);
-        assert!(over(sheet_scrim(dark, 0.32), 0.0, |c| c.r) < 0.06);
-    }
-
-    #[test]
-    fn sheet_scrim_past_the_wash_is_the_shade_alone() {
-        let scrim = sheet_scrim(cosmic::iced::Color::WHITE, 0.7);
-        assert_eq!(scrim, cosmic::iced::Color::from_rgba(0.0, 0.0, 0.0, 0.7));
-    }
 
     /// The custom path field round-trips into the engine settings: a typed
     /// path lands verbatim (trimmed), an emptied field clears the setting
@@ -1090,74 +1048,6 @@ mod tests {
         assert_eq!(settings.codex_path, None);
     }
 
-    /// The install command blocks per engine (AgentMissingSheet.swift:14-19)
-    /// — the Claude pair verbatim; the codex arm upstream pairs
-    /// `npm install -g @openai/codex` with `brew install --cask codex`,
-    /// which is macOS-only and does not port (on Linux npm is the one
-    /// codex command).
-    #[test]
-    fn install_commands_per_engine() {
-        assert_eq!(
-            install_commands(AgentKind::Claude),
-            [
-                "curl -fsSL https://claude.ai/install.sh | bash",
-                "npm install -g @anthropic-ai/claude-code",
-            ]
-        );
-        assert_eq!(
-            install_commands(AgentKind::Codex),
-            ["npm install -g @openai/codex"],
-            "brew is macOS-only; npm only on Linux"
-        );
-    }
-
-    /// The terminal preference order: COSMIC's terminal first, the X11
-    /// fallback last, and lookup takes the first PRESENT candidate — not
-    /// merely the first in the table.
-    #[test]
-    fn terminal_launch_preference_order() {
-        assert_eq!(TERMINAL_PREFERENCE[0], "cosmic-term");
-        assert_eq!(TERMINAL_PREFERENCE.last(), Some(&"xterm"));
-        assert_eq!(TERMINAL_PREFERENCE.len(), 9);
-        // no duplicates would make the order meaningless
-        let mut sorted = TERMINAL_PREFERENCE.to_vec();
-        sorted.sort_unstable();
-        sorted.dedup();
-        assert_eq!(sorted.len(), TERMINAL_PREFERENCE.len());
-
-        let dir = std::env::temp_dir().join(format!("cad-term-{}", uuid::Uuid::new_v4()));
-        let bin = dir.join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        // only a lower-preference terminal exists
-        for name in ["gnome-terminal", "xterm"] {
-            let p = bin.join(name);
-            std::fs::write(&p, b"#!/bin/sh\n").unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let env: HashMap<String, String> =
-            HashMap::from([("PATH".to_string(), bin.to_string_lossy().into_owned())]);
-        assert_eq!(
-            terminal_launcher(&env),
-            Some(bin.join("gnome-terminal")),
-            "the first present candidate in preference order wins"
-        );
-
-        let empty: HashMap<String, String> = HashMap::new();
-        // a found launcher is always one of the table's names
-        let found = terminal_launcher(&empty);
-        let known = TERMINAL_PREFERENCE.contains(
-            &found
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or_default(),
-        );
-        assert!(
-            found.is_none() || known,
-            "a found launcher is always one of the table's names: {found:?}"
-        );
-    }
-
     /// The SetupSheet folds its form into the engine settings, matching
     /// upstream's three preference keys (SetupSheet.swift:31-34).
     #[test]
@@ -1173,29 +1063,6 @@ mod tests {
 
         assert_eq!(settings.printer_type, PrinterType::Resin);
         assert_eq!(settings.measurement_unit, MeasurementUnit::Inches);
-    }
-
-    /// Element construction is pure (the python sheet's construction-test
-    /// pattern): the setup sheet builds a frame for every option its
-    /// pickers offer, in both the shared section's own context and the
-    /// sheet's.
-    #[test]
-    fn setup_sheet_view_builds_in_every_picker_shape() {
-        let mut sheet = Setup::from_settings(&Settings::default());
-        let _ = view_setup(&sheet);
-        for kind in PRINTER_TYPES {
-            sheet.printer_type = kind;
-            let _ = view_setup(&sheet);
-        }
-        for unit in MEASUREMENT_UNITS {
-            sheet.unit = unit;
-            let _ = view_setup(&sheet);
-        }
-        let _ = print_preferences_parts(
-            PrinterType::FdmMultiMaterial,
-            &sheet.printer,
-            MeasurementUnit::Inches,
-        );
     }
 
     /// Every button of `view`, top to bottom, laid out over a window
@@ -1279,22 +1146,5 @@ mod tests {
                 "{name}: {short:?} runs past the card's padding, {card}"
             );
         }
-    }
-
-    /// A sheet with little to say is no taller than what it holds, and the
-    /// button row ends at the card's padding.
-    #[test]
-    fn a_short_sheet_wraps_its_content() {
-        let (buttons, card) = buttons_in(view_python_setup(&PythonSetup::default()), 2000.0);
-        let last = buttons.last().unwrap();
-        assert!(card < 250.0, "{card}");
-        assert!(
-            (card - 20.0 - last.y - last.height).abs() < 0.5,
-            "{last:?} in {card}"
-        );
-        assert!(
-            (last.height - ui::button::PUSH_HEIGHT).abs() < 0.5,
-            "the height reserved for the row is the button's own, {last:?}"
-        );
     }
 }

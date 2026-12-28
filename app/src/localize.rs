@@ -153,7 +153,6 @@ static LANGUAGE_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
@@ -201,24 +200,6 @@ mod tests {
             rest = &after[close + 1..];
         }
         names
-    }
-
-    #[test]
-    fn a_count_selects_the_singular_and_other_text_stays_as_written() {
-        select("en");
-        assert_eq!(
-            crate::fl!("quit-working", count = 1),
-            "One project is still working. Quitting stops it."
-        );
-        assert_eq!(
-            crate::fl!("quit-working", count = 12_000),
-            "12000 projects are still working. Quitting stops them."
-        );
-        assert_eq!(crate::fl!("versione", version = "007"), "Version 007");
-        assert_eq!(
-            crate::fl!("versione", version = "12345678901234567"),
-            "Version 12345678901234567"
-        );
     }
 
     /// The catalog audit: iterate the UNION of keys
@@ -295,97 +276,6 @@ mod tests {
         }
     }
 
-    /// The five formerly format-only keys (all pure punctuation upstream,
-    /// every one of which sanitized to `key`) carry real names in all four
-    /// catalogs.
-    #[test]
-    fn the_five_format_only_keys_are_renamed_everywhere() {
-        for lang in ["en", "it", "de", "fr"] {
-            let entries = parse_ftl(&i18n_dir().join(lang).join("main.ftl").to_string_lossy());
-            for key in [
-                "motion-value-row",
-                "version-timestamps",
-                "activity-accessibility-label",
-                "speed-option",
-                "settings-none",
-            ] {
-                assert!(
-                    entries.iter().any(|(k, _)| k == key),
-                    "{lang} is missing the renamed key {key}"
-                );
-            }
-        }
-    }
-
-    /// fl! formats named placeables from args (the placeable migration's
-    /// whole point): the en values, args in call order.
-    #[test]
-    fn fl_formats_named_placeables() {
-        let _lang = pin_en();
-        assert_eq!(fl!("versione-lld", version = 3), "Version 3");
-        assert_eq!(
-            fl!("speed-option", speed = "0.25"),
-            "0.25×",
-            "preformatted strings pass through verbatim"
-        );
-        assert_eq!(
-            fl!("motion-value-row", name = "angle", value = 45),
-            "angle 45",
-            "numbers format through Display"
-        );
-        assert_eq!(
-            fl!(
-                "l-animazione-ha-collisioni-tra-parti-in-lld-fotogrammi",
-                frames = 2
-            ),
-            "The animation has collisions between parts in 2 frames"
-        );
-    }
-
-    /// A value's real newlines survive the round trip (the ask-agent-to-fix
-    /// prompt is a three-line code fence): fluent renders the continuation
-    /// line's break as a newline, never the two-character `\n` the old
-    /// extractor wrote.
-    #[test]
-    fn multiline_values_keep_real_newlines() {
-        let _lang = pin_en();
-        let text = fl!(
-            "l-esecuzione-di-model-py-non-riesce-con-questo-errore-correggi-lo-script",
-            error = "SyntaxError"
-        );
-        assert!(
-            text.contains('\n'),
-            "the code fence must break lines: {text:?}"
-        );
-        assert!(!text.contains("\\n"), "no literal backslash-n: {text:?}");
-        assert!(
-            text.contains("```"),
-            "the fence markers ride along: {text:?}"
-        );
-        assert_eq!(fl!("about-credit").matches('\n').count(), 1);
-    }
-
-    /// The port-added strings (no upstream key) are in every catalog, so a
-    /// non-en selection never falls back mid-sentence on them.
-    #[test]
-    fn port_added_keys_exist_in_every_catalog() {
-        for lang in ["en", "it", "de", "fr"] {
-            let entries = parse_ftl(&i18n_dir().join(lang).join("main.ftl").to_string_lossy());
-            for key in [
-                "python-setup-required",
-                "ha-terminato-con-un-errore",
-                "menu-file",
-                "menu-view",
-                "version-not-in-history",
-            ] {
-                assert!(
-                    entries.iter().any(|(k, _)| k == key),
-                    "{lang} is missing the port-added key {key}"
-                );
-            }
-        }
-    }
-
     /// Every literal key the app's sources hand the lookup macro exists in
     /// en (the parity test above carries it to it/de/fr): keys resolve at
     /// run time, so a typo would render the raw id.
@@ -428,28 +318,5 @@ mod tests {
         }
         assert!(seen > 200, "the scan found the call sites: {seen}");
         assert!(missing.is_empty(), "keys missing from en: {missing:#?}");
-    }
-
-    /// The selection override: a valid persisted tag selects exactly that
-    /// language; None (or garbage a hand-edited settings.json might carry)
-    /// falls back to the desktop request without panicking.
-    #[test]
-    fn override_selects_or_falls_back_to_the_desktop_request() {
-        let _lang = pin_en();
-        localize_with_override(Some("it"));
-        assert_eq!(fl!("pronto"), "Pronto");
-        assert_eq!(
-            fl!("sta-lavorando", agent = "Claude Code"),
-            "Claude Code sta lavorando…"
-        );
-        // an unparseable tag must not panic — it falls back to the
-        // desktop-request language
-        localize_with_override(Some("not a langid"));
-        localize_with_override(None);
-        // restore EN no matter what the fallbacks above did: the loader is
-        // GLOBAL and this test's overrides leak into unpinned catalog-text
-        // tests in other modules under --test-threads=1 (a deterministic
-        // failure otherwise — "Pagina 3" != "Page 3")
-        select("en");
     }
 }

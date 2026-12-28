@@ -216,7 +216,6 @@ dependencies = [
  "tokio",
  "uuid",
  "viewer",
- "wgpu",
  "zbus",
  "zip",
 ]

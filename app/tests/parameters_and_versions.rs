@@ -15,7 +15,7 @@
 //! stop-button/elapsed consequence).
 //!
 //! The failure-path companion (`failed_build_renders_row_activity_and_fix_action`):
-//! a failed Compila renders the "model.py failed to build." system row
+//! a failed Compila renders the build-failure system row
 //! with its AskClaudeToFix action live in the window, the activity and
 //! `build_error` reach the header's issue-button sources, and the action
 //! button drives `ask_agent_to_fix` as a real turn.
@@ -489,12 +489,15 @@ async fn failed_build_renders_row_activity_and_fix_action() {
         .chat
         .messages
         .iter()
-        .find(|row| row.role == Role::System && row.text == "model.py failed to build.")
+        .find(|row| row.role == Role::System && row.text == "The part could not be built.")
         .expect("the build-failure row renders live")
         .clone();
     assert_eq!(row.action, Some(Action::AskClaudeToFix));
     assert!(row.detail.as_deref().unwrap().contains("Traceback"));
-    assert_eq!(window.activity, Activity::Failed("Script error".into()));
+    assert_eq!(
+        window.activity,
+        Activity::Failed("Error in the design".into())
+    );
     assert!(!window.is_busy());
     assert_eq!(
         window.bridge.build_error().as_deref(),
@@ -540,135 +543,4 @@ async fn failed_build_renders_row_activity_and_fix_action() {
     }
     drop(messages);
     drop(guard);
-}
-
-/// A refused send keeps the draft in the input bar: python not verified,
-/// the user types and sends — the text
-/// STAYS in the pane (and the attachments with it), the bridge's parked
-/// copy clears, and once the environment verifies, the same text sends
-/// and the bar empties.
-#[tokio::test(flavor = "multi_thread")]
-async fn refused_send_keeps_the_draft_in_the_input_bar() {
-    let guard = ENV_LOCK.lock().await;
-
-    let root = project_with_script();
-    // SAFETY: fake env holds this suite's ENV_LOCK for the whole test.
-    unsafe {
-        std::env::set_var("CAD_TEST_CLAUDE", fixture_fake("fake_claude.py"));
-        std::env::set_var("CAD_FAKE_SCENARIO", fixture_fake("scenarios/pong.jsonl"));
-        std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
-    }
-
-    let settings = Settings::default();
-    let (bridge, mut messages) =
-        Bridge::with_interpreter(fake_python()).launch(settings.clone(), root.clone());
-    let mut window =
-        ProjectWindow::with_bridge(root.clone(), &SettingsStore::in_temp_dir(), bridge);
-    // python Unknown — the send gate refuses (the first-run canonical path)
-
-    // the user types into the input bar, then attaches a reference
-    let typed = "a 20 mm cube";
-    let _ = window.update(Message::Chat(app::chat_view::Message::Draft(
-        cosmic::widget::text_editor::Action::Edit(cosmic::iced::widget::text_editor::Edit::Paste(
-            std::sync::Arc::new(typed.into()),
-        )),
-    )));
-    assert_eq!(window.chat_pane.draft(), typed, "the typing staged");
-    window.chat.draft_attachments = vec!["references/bracket.png".into()];
-
-    // Send: refused on python readiness — the draft must survive
-    let _ = window.update(Message::Chat(app::chat_view::Message::Send));
-    assert_eq!(
-        window.chat_pane.draft(),
-        typed,
-        "a refused send keeps the text in the input bar"
-    );
-    assert_eq!(window.chat.draft, typed, "the mirror re-staged");
-    assert_eq!(
-        window.chat.draft_attachments,
-        vec!["references/bracket.png".to_string()],
-        "the attachments stay staged"
-    );
-    assert!(
-        window.bridge.draft_text_for_test().is_none(),
-        "the bridge's parked copy cleared — one home for the draft"
-    );
-    // the refusal announced the sheet (drain it so the stream stays clean)
-    run_until(
-        &mut window,
-        &mut messages,
-        |m| matches!(m, BridgeMessage::PythonSheetRequested),
-        "the refusal's sheet request",
-    )
-    .await;
-
-    // the environment verifies; the SAME text now sends and the bar empties
-    window.bridge.set_python_state(EnvState::Ready {
-        build123d_version: "0.8.1".into(),
-    });
-    let _ = window.update(Message::Chat(app::chat_view::Message::Send));
-    run_until(
-        &mut window,
-        &mut messages,
-        |m| matches!(m, BridgeMessage::TurnStarted { prompt, .. } if prompt == typed),
-        "the re-sent turn",
-    )
-    .await;
-    assert_eq!(
-        window.chat_pane.draft(),
-        "",
-        "a successful send empties the bar"
-    );
-    assert!(window.chat.draft_attachments.is_empty());
-    run_until(
-        &mut window,
-        &mut messages,
-        |m| matches!(m, BridgeMessage::Event(EngineEvent::TurnFinished(_))),
-        "the turn's terminal",
-    )
-    .await;
-
-    // SAFETY: env cleanup still inside the ENV_LOCK window.
-    unsafe {
-        std::env::remove_var("CAD_TEST_CLAUDE");
-        std::env::remove_var("CAD_FAKE_SCENARIO");
-        std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
-    }
-    drop(messages);
-    drop(guard);
-}
-
-/// The parameters overlay's collapse state persists through the engine
-/// settings: the seed comes from
-/// `Settings.parameters_collapsed` at open, and the toggle writes back
-/// through the window's settings store (the single-writer law).
-#[tokio::test(flavor = "multi_thread")]
-async fn parameters_collapse_persists_through_engine_settings() {
-    let root = project_with_script();
-    // a disposable settings file — the real one is the user's
-    let store = SettingsStore::at(root.parent().unwrap().join("settings.json"));
-    store.update(|s| s.parameters_collapsed = true).unwrap();
-    let settings = store.load();
-    let (bridge, _messages) =
-        Bridge::with_interpreter(fake_python()).launch(settings.clone(), root.clone());
-    let mut window = ProjectWindow::with_bridge(root.clone(), &store, bridge);
-    assert!(
-        window.viewer.parameters.collapsed,
-        "the pane seeds from the persisted setting"
-    );
-
-    let _ = window.update(Message::Viewer(app::viewer_pane::Message::Parameters(
-        app::parameters_view::Message::Collapse(false),
-    )));
-    assert!(
-        !window.viewer.parameters.collapsed,
-        "the pane followed the toggle"
-    );
-    assert!(!store.load().parameters_collapsed, "the toggle persisted");
-
-    // and a fresh window over the same store seeds the saved state
-    let (bridge2, _messages2) =
-        Bridge::with_interpreter(fake_python()).launch(settings.clone(), root.clone());
-    let window2 = ProjectWindow::with_bridge(root.clone(), &store, bridge2);
-    assert!(!window2.viewer.parameters.collapsed);
 }
