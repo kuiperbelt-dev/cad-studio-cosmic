@@ -1,7 +1,7 @@
 //! Keeps tests away from real agents and the developer's own files.
 //!
-//! The guard is active in unit tests, in every integration test binary (they
-//! live in a `deps` folder) and whenever `CAD_STUDIO_TEST_GUARD` is set. While
+//! The guard is active in unit tests, in every integration test binary
+//! (known by the folder cargo puts it in) and whenever `CAD_STUDIO_TEST_GUARD` is set. While
 //! it is active:
 //! - an agent launch must run one of the repo's fake agents under
 //!   `fixtures/fake-agent/` ([`check_agent_launch`]);
@@ -27,14 +27,15 @@ pub fn active() -> bool {
     if cfg!(test) || std::env::var_os(MARKER).is_some() {
         return true;
     }
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| {
-            exe.parent()
-                .and_then(Path::file_name)
-                .map(|dir| dir == "deps")
-        })
-        .unwrap_or(false)
+    std::env::current_exe().is_ok_and(|exe| is_test_binary(&exe))
+}
+
+/// Whether cargo put this program where it puts test binaries: in `deps`, or
+/// in `build/PACKAGE/HASH/out`, depending on cargo's version.
+fn is_test_binary(exe: &Path) -> bool {
+    let above = |levels: usize| exe.ancestors().nth(levels).and_then(Path::file_name);
+    above(1).is_some_and(|dir| dir == "deps")
+        || (above(1).is_some_and(|dir| dir == "out") && above(4).is_some_and(|dir| dir == "build"))
 }
 
 /// Refuse a program named after a real agent while the guard is active.
