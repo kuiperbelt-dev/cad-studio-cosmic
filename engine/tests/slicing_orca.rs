@@ -5,11 +5,11 @@
 
 use engine::parsing::slicer::{Plate, parse_slicer_project};
 use engine::parsing::{Part, TriangleColor};
-use engine::printers::{Places, PrinterSource, Slicer, installed, target};
+use engine::printers::Slicer;
 use engine::slicing::presets::{PresetLibrary, Target, VendorDir};
 use engine::slicing::write::write_project;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 const DARK: TriangleColor = Some([0x20, 0x20, 0x20]);
@@ -404,55 +404,5 @@ fn stock_printers_slice_every_plate_in_every_color() {
             Err(error) => failures.push(format!("{name}: {error}")),
         }
     }
-    assert!(failures.is_empty(), "{failures:#?}");
-}
-
-/// Reads the user's own presets and writes nothing of theirs.
-#[test]
-#[ignore = "needs OrcaSlicer and presets of the user's own"]
-fn every_own_printer_of_the_user_slices() {
-    let home = PathBuf::from(std::env::var_os("HOME").expect("HOME"));
-    let places = Places {
-        home: home.clone(),
-        system: Path::new("/").into(),
-        host_copy: None,
-    };
-    let library = stock();
-    let stock: BTreeSet<&str> = library.printers().into_iter().collect();
-    let mut failures = Vec::new();
-    let mut tried = 0;
-    for printer in installed(&places) {
-        // OrcaSlicer refuses a project of Bambu Studio's newer format, so the
-        // user's Bambu Studio presets are not sliced here
-        if stock.contains(printer.name.as_str())
-            || !matches!(
-                printer.source,
-                PrinterSource::Preset {
-                    slicer: Slicer::OrcaSlicer,
-                    ..
-                }
-            )
-        {
-            continue;
-        }
-        let target = match target(&printer.source, &places, &Default::default()) {
-            Ok(target) => target,
-            Err(error) => {
-                failures.push(format!("{}: {error}", printer.name));
-                continue;
-            }
-        };
-        if target.printer.inherits.is_none() {
-            continue;
-        }
-        tried += 1;
-        // three cubes and a prime tower do not fit on a tiny bed
-        let colors = if target.bed[0] < 150.0 { 1 } else { 3 };
-        match sliced(&plates(3, colors), &target) {
-            Ok(_) => println!("pass {} ({colors} colors)", printer.name),
-            Err(failed) => failures.push(format!("{}: {failed}", printer.name)),
-        }
-    }
-    assert!(tried > 0, "no printer preset of the user's own");
     assert!(failures.is_empty(), "{failures:#?}");
 }

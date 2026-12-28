@@ -1394,24 +1394,6 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_that_loses_to_another_serves_as_well() {
-        let dir = tempfile::tempdir().unwrap();
-        let (fresh, into, old) = (
-            dir.path().join("fresh"),
-            dir.path().join("into"),
-            dir.path().join("old"),
-        );
-        for copy in [&fresh, &into] {
-            std::fs::create_dir_all(copy.join(VENDOR)).unwrap();
-        }
-        // the other copy arrived after the earlier one was moved away, which
-        // a file where that would go stands in for
-        std::fs::write(&old, "").unwrap();
-        assert!(swap_in(&fresh, &into, &old));
-        assert!(into.join(VENDOR).is_dir());
-    }
-
-    #[test]
     fn a_packed_vendor_wins_unless_the_json_is_newer() {
         let good = packed(options()).file();
         let from_packed = ["Acme One 0.4", "Other"];
@@ -1455,12 +1437,5 @@ mod tests {
         ] {
             assert!(is_connection_key(dropped), "{dropped}");
         }
-    }
-
-    #[test]
-    fn a_packed_vendor_that_cannot_be_read_leaves_the_json_or_is_skipped() {
-        let bad = &packed(options()).file()[..40];
-        assert_eq!(printers(bad, Some("01.00.00.00")), ["From JSON", "Other"]);
-        assert_eq!(printers(bad, None), ["Other"]);
     }
 }

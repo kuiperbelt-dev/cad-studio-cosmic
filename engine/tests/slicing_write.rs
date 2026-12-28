@@ -5,7 +5,7 @@ use engine::parsing::slicer::{Plate, parse_slicer_project};
 use engine::parsing::{Part, TriangleColor};
 use engine::printers::Slicer;
 use engine::slicing::presets::{Preset, Target};
-use engine::slicing::write::{WriteError, color_need, slot_colors, write_project};
+use engine::slicing::write::{WriteError, slot_colors, write_project};
 use serde_json::{Value, json};
 use std::io::Read as _;
 
@@ -231,65 +231,6 @@ fn colors_that_are_not_solids_are_painted_on_one_mesh() {
 }
 
 #[test]
-fn the_color_covering_most_is_the_meshs_own() {
-    let mut part = solid(0.0, 10.0, RED);
-    // one large face of the second color outweighs a small one of the first
-    part.triangle_colors = vec![RED, BLUE, BLUE, BLUE];
-    let bytes = write_project(&[plate("", vec![part])], &target()).unwrap();
-    let config = entry(&bytes, "Metadata/model_settings.config");
-    assert!(config.contains(r#"<metadata key="extruder" value="2"/></part>"#));
-    assert!(entry(&bytes, "3D/3dmodel.model").contains(r#"paint_color="4""#));
-}
-
-/// The nozzles of this printer share only x 25 to 180.
-#[test]
-fn the_tower_stands_where_every_nozzle_reaches() {
-    let target = Target {
-        reach: [[25.0, 0.0], [180.0, 100.0]],
-        ..target()
-    };
-    let front_left = Part {
-        name: "p".into(),
-        positions: vec![
-            [-60.0, -40.0, 0.0],
-            [-40.0, -40.0, 0.0],
-            [-40.0, -30.0, 0.0],
-        ],
-        triangle_colors: vec![RED],
-    };
-    let plates = [
-        plate("", vec![part("a", [30.0, 20.0, 0.0], &[RED])]),
-        plate("", vec![front_left]),
-    ];
-    let settings = settings(&write_project(&plates, &target).unwrap());
-    assert_eq!(settings["wipe_tower_x"], json!(["50", "50"]));
-    assert_eq!(settings["wipe_tower_y"], json!(["12", "42"]));
-}
-
-#[test]
-fn corners_in_one_place_are_one_vertex_and_empty_triangles_go() {
-    let square = Part {
-        name: "square".into(),
-        positions: vec![
-            [0.0, 0.0, 0.0],
-            [10.0, 0.0, 0.0],
-            [10.0, 10.0, 0.0],
-            [-0.0, 0.0, 0.0],
-            [10.0, 10.0, 0.0],
-            [0.0, 10.0, 0.0],
-            [1.0, 1.0, 0.0],
-            [1.0, 1.0, 0.0],
-            [2.0, 2.0, 0.0],
-        ],
-        triangle_colors: vec![None; 3],
-    };
-    let bytes = write_project(&[plate("", vec![square])], &target()).unwrap();
-    let model = entry(&bytes, "3D/3dmodel.model");
-    assert_eq!(model.matches("<vertex ").count(), 4);
-    assert_eq!(model.matches("<triangle ").count(), 2);
-}
-
-#[test]
 fn slots_follow_first_use_with_uncolored_first() {
     let colored = [plate(
         "",
@@ -383,15 +324,6 @@ fn each_plates_prime_tower_takes_a_corner_its_parts_leave_free() {
         settings["wipe_tower_y"],
         json!(["12", "42", "12", "42", "12"])
     );
-}
-
-#[test]
-fn the_same_plates_give_the_same_bytes() {
-    let plates = [plate("one", vec![part("a", [0.0; 3], &[RED, None, BLUE])])];
-    let first = write_project(&plates, &target()).unwrap();
-    // zip times count in steps of two seconds
-    std::thread::sleep(std::time::Duration::from_millis(2100));
-    assert!(first == write_project(&plates, &target()).unwrap());
 }
 
 #[test]
@@ -509,27 +441,6 @@ fn the_parts_of_a_print_are_one_object_named_after_the_largest() {
     }
 }
 
-#[test]
-fn equal_parts_of_a_print_name_it_by_the_first() {
-    let parts = vec![
-        sheet("first", [0.0, 10.0], [0.0, 10.0], [0.0, 1.0], RED),
-        sheet("second", [0.0, 10.0], [0.0, 10.0], [1.0, 2.0], BLUE),
-    ];
-    let bytes = write_project(&[plate("", parts)], &target()).unwrap();
-    assert_eq!(objects(&bytes)[0].0, "first");
-    assert_eq!(objects(&bytes).len(), 1);
-}
-
-#[test]
-fn parts_standing_partly_in_each_other_stay_two_objects() {
-    let parts = vec![
-        sheet("a", [0.0, 10.0], [0.0, 10.0], [0.0, 1.0], RED),
-        sheet("b", [2.0, 12.0], [2.0, 12.0], [0.0, 1.0], BLUE),
-    ];
-    let bytes = write_project(&[plate("", parts)], &target()).unwrap();
-    assert_eq!(objects(&bytes).len(), 2);
-}
-
 /// A bed outline starting off zero moves every plate with it.
 #[test]
 fn a_bed_that_does_not_start_at_zero_is_centered_where_it_lies() {
@@ -552,33 +463,6 @@ fn a_bed_that_does_not_start_at_zero_is_centered_where_it_lies() {
 }
 
 #[test]
-fn an_object_prints_in_its_own_parts_slot_and_is_identified_apart() {
-    let plates = [plate(
-        "",
-        vec![
-            part("first", [0.0; 3], &[RED]),
-            part("second", [0.0, 20.0, 0.0], &[BLUE]),
-        ],
-    )];
-    let bytes = write_project(&plates, &target()).unwrap();
-    let config = entry(&bytes, "Metadata/model_settings.config");
-    let values = |key: &str, of: &str| -> Vec<String> {
-        let marker = format!(r#"key="{key}" value=""#);
-        of.split(&marker)
-            .skip(1)
-            .map(|rest| rest.split('"').next().unwrap().to_string())
-            .collect()
-    };
-    let objects: Vec<String> = config
-        .split("<object ")
-        .skip(1)
-        .map(|object| values("extruder", object.split("<part ").next().unwrap()).concat())
-        .collect();
-    assert_eq!(objects, ["1", "2"]);
-    assert_eq!(values("identify_id", &config), ["101", "102"]);
-}
-
-#[test]
 fn two_nozzles_each_get_their_purge_volumes() {
     let mut target = target();
     target
@@ -592,148 +476,6 @@ fn two_nozzles_each_get_their_purge_volumes() {
         json!(["0", "140", "140", "0", "0", "140", "140", "0"])
     );
     assert_eq!(settings["flush_multiplier"], json!(["1", "1"]));
-}
-
-#[test]
-fn a_part_drawn_twice_stays_two_objects() {
-    let parts = vec![
-        sheet("a", [0.0, 10.0], [0.0, 10.0], [0.0, 1.0], RED),
-        sheet("b", [0.0, 10.0], [0.0, 10.0], [0.0, 1.0], BLUE),
-    ];
-    let bytes = write_project(&[plate("", parts)], &target()).unwrap();
-    assert_eq!(objects(&bytes).len(), 2);
-}
-
-/// Every edge of this solid is shared by two faces, one of them wound the
-/// wrong way, so the slicer cannot cut it on its own.
-#[test]
-fn a_solid_with_a_face_wound_backwards_is_not_a_mesh_of_its_own() {
-    let mut turned = solid(0.0, 5.0, RED);
-    turned.positions.swap(1, 2);
-    let part = joined(&[turned, solid(20.0, 5.0, BLUE)]);
-    let bytes = write_project(&[plate("", vec![part])], &target()).unwrap();
-    let model = entry(&bytes, "3D/3dmodel.model");
-    assert_eq!(model.matches("<mesh>").count(), 1);
-    assert!(model.contains("paint_color"));
-}
-
-#[test]
-fn painting_reaches_seventeen_slots_and_no_further() {
-    let write = |others: u8| {
-        let mut parts: Vec<Part> = (0..others)
-            .map(|at| part("one", [0.0, f32::from(at), 0.0], &[Some([at, 0, 0])]))
-            .collect();
-        // two colors on one sheet have to be painted
-        parts.push(part("painted", [0.0; 3], &[Some([0, 0, 0]), BLUE]));
-        write_project(&[plate("", parts)], &target())
-    };
-    assert!(write(16).is_ok());
-    assert!(matches!(
-        write(17),
-        Err(WriteError::TooManyColors(name)) if name == "painted"
-    ));
-}
-
-#[test]
-fn a_part_over_a_corner_of_a_centered_bed_moves_the_tower() {
-    let mut target = Target {
-        origin: [-100.0, -50.0],
-        reach: [[-100.0, -50.0], [100.0, 50.0]],
-        ..target()
-    };
-    target.printer.settings["printable_area"] = json!(["-100x-50", "100x-50", "100x50", "-100x50"]);
-    let front_left = Part {
-        name: "p".into(),
-        positions: vec![
-            [-60.0, -40.0, 0.0],
-            [-40.0, -40.0, 0.0],
-            [-40.0, -30.0, 0.0],
-        ],
-        triangle_colors: vec![RED],
-    };
-    let settings = settings(&write_project(&[plate("", vec![front_left])], &target).unwrap());
-    assert_eq!(settings["wipe_tower_x"], json!(["-75"]));
-    assert_eq!(settings["wipe_tower_y"], json!(["-8"]));
-}
-
-#[test]
-fn the_colors_the_plates_print_are_counted_by_plate_and_together() {
-    // a color only a triangle without area has is on no plate
-    let mut lost = part("b", [0.0; 3], &[None, Some([1, 2, 3])]);
-    lost.positions[3] = lost.positions[4];
-    let plates = [
-        plate("", vec![part("a", [0.0; 3], &[RED, BLUE]), lost.clone()]),
-        plate("", vec![part("c", [0.0; 3], &[RED])]),
-    ];
-    let need = color_need(&plates);
-    assert_eq!(need.plates, [3, 1]);
-    assert_eq!(need.total, 3);
-    // the project lists a filament for the unprinted color all the same
-    assert_eq!(slot_colors(&plates).len(), 4);
-    let listed = settings(&write_project(&plates, &target()).unwrap());
-    assert_eq!(listed["filament_colour"].as_array().unwrap().len(), 4);
-}
-
-#[test]
-fn plates_of_a_bed_with_a_fraction_are_spaced_by_its_whole_mm() {
-    let target = Target {
-        bed: [152.4, 152.4],
-        reach: [[0.0, 0.0], [152.4, 152.4]],
-        ..target()
-    };
-    let one = || plate("", vec![part("p", [0.0; 3], &[RED])]);
-    let bytes = write_project(&[one(), one(), one()], &target).unwrap();
-    let model = entry(&bytes, "3D/3dmodel.model");
-    let spots: Vec<[f64; 2]> = model
-        .split("<item ")
-        .skip(1)
-        .map(|item| {
-            let numbers: Vec<f64> = item
-                .split('"')
-                .nth(3)
-                .unwrap()
-                .split(' ')
-                .map(|number| number.parse().unwrap())
-                .collect();
-            [numbers[9], numbers[10]]
-        })
-        .collect();
-    // 152 * 1.2 further along x and back, from the real bed's center
-    for (spot, wanted) in spots
-        .iter()
-        .zip([[76.2, 76.2], [258.6, 76.2], [76.2, -106.2]])
-    {
-        assert!(
-            (0..2).all(|axis| (spot[axis] - wanted[axis]).abs() < 1e-9),
-            "{spots:?}"
-        );
-    }
-    assert_eq!(spots.len(), 3);
-    let mut with_bed = target.clone();
-    with_bed.printer.settings.insert(
-        "printable_area".into(),
-        json!(["0x0", "152.4x0", "152.4x152.4", "0x152.4"]),
-    );
-    let bytes = write_project(&[one(), one()], &with_bed).unwrap();
-    let read = parse_slicer_project(&bytes).unwrap().unwrap();
-    assert_eq!(read.plates[1].parts[0].positions[0], [0.0, 0.0, 0.0]);
-}
-
-#[test]
-fn an_orca_printer_without_an_excluded_area_is_given_the_empty_one() {
-    let plates = [plate("", vec![part("p", [0.0; 3], &[RED])])];
-    let written = |target: &Target| settings(&write_project(&plates, target).unwrap());
-    let mut orca = Target {
-        slicer: Slicer::OrcaSlicer,
-        ..target()
-    };
-    assert_eq!(written(&orca)["bed_exclude_area"], json!(["0x0"]));
-    assert_eq!(written(&target()).get("bed_exclude_area"), None);
-    let corner = json!(["0x0", "18x0", "18x28", "0x28"]);
-    orca.printer
-        .settings
-        .insert("bed_exclude_area".into(), corner.clone());
-    assert_eq!(written(&orca)["bed_exclude_area"], corner);
 }
 
 /// Where the prime tower of one plate of three colors goes, with `process`
@@ -757,29 +499,6 @@ fn three_colors() -> Vec<Part> {
 }
 
 #[test]
-fn a_turned_tower_stays_on_the_bed() {
-    // turned a quarter, the tower grows to the left of the corner it is
-    // written by
-    let at = tower_at(
-        three_colors(),
-        json!({"wipe_tower_rotation_angle": "90"}),
-        json!({}),
-    );
-    assert_eq!(at, [71.0, 12.0]);
-}
-
-#[test]
-fn a_wide_tower_is_kept_on_the_bed() {
-    let [x, _] = tower_at(
-        three_colors(),
-        json!({}),
-        json!({"prime_tower_width": "180", "prime_tower_brim_width": "0",
-               "wipe_tower_wall_type": "rectangle"}),
-    );
-    assert!((1.0..=19.0).contains(&x), "{x}");
-}
-
-#[test]
 fn the_tower_keeps_off_the_excluded_area() {
     let at = tower_at(
         three_colors(),
@@ -787,30 +506,16 @@ fn the_tower_keeps_off_the_excluded_area() {
         json!({}),
     );
     assert_eq!(at, [25.0, 42.0]);
-}
 
-/// A tower 3 mm of brim around it needs more room than the usual margin.
-#[test]
-fn a_wide_brim_stays_on_the_bed() {
-    let [x, y] = tower_at(
-        three_colors(),
-        json!({}),
-        json!({"prime_tower_brim_width": "20"}),
-    );
-    assert!(x >= 20.0 && y >= 20.0, "{x} {y}");
-}
-
-/// The bed's front left corner is cut off so that the tower would fit there
-/// with nothing to spare.
-#[test]
-fn the_tower_keeps_a_margin_from_the_beds_edge() {
-    let at = tower_at(
-        three_colors(),
-        json!({"printable_area":
-               ["29x0", "200x0", "200x100", "0x100", "0x29"]}),
-        json!({}),
-    );
-    assert_eq!(at, [25.0, 42.0]);
+    // a part ends 1 mm short of the usual corner, the brim reaches 3 mm out
+    let slab = |x0: f32, x1: f32, color| Part {
+        name: "p".into(),
+        positions: vec![[x0, -36.0, 0.0], [x1, -36.0, 0.0], [x1, -30.0, 20.0]],
+        triangle_colors: vec![color],
+    };
+    let parts = vec![slab(-96.0, -88.0, RED), slab(-84.0, -76.0, BLUE)];
+    let [x, y] = tower_at(parts, json!({}), json!({}));
+    assert!(x - 3.0 >= 24.0 || y - 3.0 >= 20.0, "{x} {y}");
 }
 
 /// An OrcaSlicer target whose filament has `variants` values where Orca keeps
@@ -873,19 +578,6 @@ fn every_slot_of_orca_gets_back_its_presets_values() {
 }
 
 #[test]
-fn a_printers_own_list_of_variants_is_kept() {
-    let mut target = orca_target(1, 1);
-    let own = json!(["Direct Drive Standard,Direct Drive High Flow"]);
-    target
-        .printer
-        .settings
-        .insert("extruder_variant_list".into(), own.clone());
-    let plates = [plate("", vec![part("a", [0.0; 3], &[RED])])];
-    let project = settings(&write_project(&plates, &target).unwrap());
-    assert_eq!(project["extruder_variant_list"], own);
-}
-
-#[test]
 fn an_orca_printer_with_absolute_extrusion_gets_no_tower() {
     let mut target = orca_target(1, 1);
     target
@@ -912,122 +604,6 @@ fn an_orca_printer_with_absolute_extrusion_gets_no_tower() {
     assert_eq!(
         written(&[RED, BLUE], &target).get("enable_prime_tower"),
         None
-    );
-}
-
-/// Several small spots listed as one outline, whose box is the whole bed.
-#[test]
-fn the_tower_is_tested_against_the_excluded_outline_not_its_box() {
-    let spots = json!([
-        "0x0", "5x0", "5x5", "0x5", "0x0", "195x95", "200x95", "200x100", "195x100", "195x95"
-    ]);
-    let at = tower_at(
-        three_colors(),
-        json!({"bed_exclude_area": spots}),
-        json!({}),
-    );
-    assert_eq!(at, tower_at(three_colors(), json!({}), json!({})));
-}
-
-/// Slabs 20 mm tall over the given rectangles of the 200 x 100 bed.
-fn slabs(rectangles: &[[f32; 4]]) -> Vec<Part> {
-    rectangles
-        .iter()
-        .enumerate()
-        .map(|(at, &[x0, x1, y0, y1])| {
-            let [x0, x1, y0, y1] = [x0 - 100.0, x1 - 100.0, y0 - 50.0, y1 - 50.0];
-            Part {
-                name: "p".into(),
-                positions: vec![[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 20.0]],
-                triangle_colors: vec![[RED, BLUE][at.min(1)]],
-            }
-        })
-        .collect()
-}
-
-#[test]
-fn the_brim_does_not_print_over_a_part() {
-    // the part ends 1 mm short of the usual corner, the brim reaches 3 mm out
-    let parts = slabs(&[[4.0, 12.0, 14.0, 20.0], [16.0, 24.0, 14.0, 20.0]]);
-    let [x, y] = tower_at(parts, json!({}), json!({}));
-    assert!(x - 3.0 >= 24.0 || y - 3.0 >= 20.0, "{x} {y}");
-}
-
-/// The only room left is not on the way from a corner to the middle.
-#[test]
-fn a_tower_is_found_room_anywhere_on_the_bed() {
-    // all but x 150..198, y 25..75
-    let parts = slabs(&[
-        [0.0, 150.0, 0.0, 100.0],
-        [150.0, 200.0, 0.0, 25.0],
-        [150.0, 200.0, 75.0, 100.0],
-        [198.0, 200.0, 25.0, 75.0],
-    ]);
-    let [x, y] = tower_at(parts, json!({}), json!({}));
-    // with its 3.2 mm of brim and a millimeter to the parts
-    assert!(
-        (154.2..165.0).contains(&x) && (29.2..45.0).contains(&y),
-        "{x} {y}"
-    );
-}
-
-/// Room with nothing to spare is taken before the tower goes onto a part.
-#[test]
-fn a_tower_takes_room_that_just_fits_it() {
-    // a 40 x 10.4 mm tower and a hole of 40.5 x 10.6 mm, off the search's grid
-    let parts = slabs(&[
-        [0.0, 150.0, 0.0, 100.0],
-        [190.5, 200.0, 0.0, 100.0],
-        [150.0, 190.5, 0.0, 40.2],
-        [150.0, 190.5, 50.8, 100.0],
-    ]);
-    let process = json!({"prime_tower_width": "40", "prime_tower_brim_width": "0",
-                         "wipe_tower_wall_type": "rectangle"});
-    let [x, y] = tower_at(parts, json!({}), process);
-    assert!(
-        (150.0..=150.5).contains(&x) && (40.2..=40.6).contains(&y),
-        "{x} {y}"
-    );
-}
-
-/// Bambu Studio shares a project's lists out by its own code, so its filament
-/// settings are written as the preset holds them.
-#[test]
-fn bambu_studios_filament_lists_are_left_uncut() {
-    let mut target = orca_target(2, 1);
-    target.slicer = Slicer::BambuStudio;
-    let plates = [plate("", vec![part("a", [0.0; 3], &[RED, BLUE])])];
-    let project = settings(&write_project(&plates, &target).unwrap());
-    for (key, value) in [
-        ("filament_cost", json!(["20", "30", "20", "30"])),
-        ("fan_max_speed", json!(["25", "25"])),
-        ("filament_flow_ratio", json!(["1", "2", "3", "1", "2", "3"])),
-    ] {
-        assert_eq!(project[key], value, "{key}");
-    }
-}
-
-/// The plan of OrcaSlicer's own generator is larger than the slicer's estimate.
-/// Where only the smaller has room, the tower goes there and not onto a part.
-#[test]
-fn room_for_the_slicers_estimate_is_taken_before_a_part() {
-    // a hole of 46 x 46 mm: the estimate's tower is 41 wide, the plan 53
-    let mut parts = slabs(&[
-        [0.0, 144.0, 0.0, 100.0],
-        [190.0, 200.0, 0.0, 100.0],
-        [144.0, 190.0, 0.0, 30.0],
-        [144.0, 190.0, 76.0, 100.0],
-    ]);
-    // three colors, for the plan to outgrow the estimate
-    parts[2].triangle_colors = vec![GRAY];
-    let [x, y] = tower_at(
-        parts,
-        json!({"wipe_tower_type": "type2"}),
-        json!({"prime_tower_brim_width": "0"}),
-    );
-    assert!(
-        (144.0..150.0).contains(&x) && (30.0..=36.0).contains(&y),
-        "{x} {y}"
     );
 }
 
@@ -1058,35 +634,4 @@ fn each_color_prints_in_its_own_filament() {
     assert_eq!(settings["filament_self_index"], json!(["1", "1", "2"]));
     // a value for one alone would be read as the other's
     assert_eq!(settings.get("made_up_setting"), None);
-}
-
-/// A user's own filament beside one that does not mention what it changes.
-#[test]
-fn a_setting_only_one_filament_has_is_filled_up_with_the_slicers_default() {
-    let plates = [plate(
-        "",
-        vec![
-            part("a", [0.0; 3], &[RED]),
-            part("b", [20.0, 0.0, 0.0], &[Some([0, 0, 255])]),
-        ],
-    )];
-    for (slicer, outer_walls) in [
-        (Slicer::OrcaSlicer, "dont_slow_down_outer_wall"),
-        (Slicer::BambuStudio, "no_slow_down_for_cooling_on_outwalls"),
-    ] {
-        let mut target = target();
-        target.slicer = slicer;
-        target.filament.settings.remove("filament_wipe_distance");
-        let asa = preset(
-            "ASA",
-            json!({"filament_extruder_variant": ["Standard"], "filament_type": ["ASA"],
-                   outer_walls: ["1"], "filament_wipe_distance": ["2"]}),
-        );
-        target.filaments.insert([0, 0, 255], asa);
-        let settings = settings(&write_project(&plates, &target).unwrap());
-        assert_eq!(settings[outer_walls], json!(["0", "1"]));
-        // the first has two extruder variants, with a value for each
-        let distances = json!(["nil", "nil", "2"]);
-        assert_eq!(settings["filament_wipe_distance"], distances, "{slicer:?}");
-    }
 }

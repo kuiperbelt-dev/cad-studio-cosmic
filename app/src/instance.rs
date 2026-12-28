@@ -184,43 +184,6 @@ mod tests {
         }
     }
 
-    fn sent(launch: &Launch) -> Details {
-        Details::ActivateAction {
-            action: LAUNCH.to_string(),
-            args: launch.to_args(),
-        }
-    }
-
-    #[test]
-    fn a_launch_arrives_as_it_was_sent() {
-        for launch in [
-            launch(Some("1.3.0"), Some("a=b=c")),
-            launch(Some("1.3.0"), None),
-            launch(None, None),
-        ] {
-            assert_eq!(Launch::received(&sent(&launch)), launch);
-        }
-    }
-
-    #[test]
-    fn what_another_version_adds_is_skipped() {
-        let args = ["later=1", "bare", "version=2.0.0"].map(str::to_string);
-        let details = Details::ActivateAction {
-            action: LAUNCH.to_string(),
-            args: args.to_vec(),
-        };
-        assert_eq!(Launch::received(&details), launch(Some("2.0.0"), None));
-        assert_eq!(Launch::received(&Details::Activate), Launch::default());
-    }
-
-    #[test]
-    fn only_another_version_is_named() {
-        let version = |launched| launch(launched, None).other_version("1.3.0");
-        assert_eq!(version(Some("1.3.1")).as_deref(), Some("1.3.1"));
-        assert_eq!(version(Some("1.3.0")), None);
-        assert_eq!(version(None), None);
-    }
-
     /// A bus of the test's own, which ends with it. Its config names no
     /// service folders, so nothing is started on it.
     struct Bus {

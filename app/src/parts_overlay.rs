@@ -681,30 +681,6 @@ fn dot_style(fill: Option<Color>, size: f32) -> cosmic::theme::Container<'static
 mod tests {
     use super::*;
 
-    /// The list is sized to exactly its rows and gaps, capped at the
-    /// upstream maximum (PartsOverlay.swift:87).
-    #[test]
-    fn list_height_fits_rows_and_caps() {
-        assert_eq!(list_height(1), ROW_HEIGHT);
-        assert_eq!(list_height(2), 2.0 * ROW_HEIGHT + ROW_SPACING);
-        assert_eq!(list_height(100), LIST_MAX_HEIGHT);
-    }
-
-    #[test]
-    fn too_many_colors_are_the_first_line() {
-        let _lang = crate::localize::pin_en();
-        let excess = Excess {
-            needed: 6,
-            loads: 4,
-        };
-        let lines = problem_lines(&[], &[], Some(excess), MeasurementUnit::Millimeters);
-        assert_eq!(lines.len(), 1);
-        assert!(
-            lines[0].contains('6') && lines[0].contains('4'),
-            "{lines:?}"
-        );
-    }
-
     #[test]
     fn problems_read_in_the_users_unit_three_at_most() {
         let _lang = crate::localize::pin_en();

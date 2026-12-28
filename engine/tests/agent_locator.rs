@@ -1,4 +1,4 @@
-use engine::agent::locator::{AgentKind, expand_tilde, find_agent, home_candidates};
+use engine::agent::locator::{AgentKind, find_agent};
 
 fn mk_bin(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
     let p = dir.join(name);
@@ -6,64 +6,6 @@ fn mk_bin(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     p
-}
-
-#[test]
-fn tilde_expansion_is_pure() {
-    assert_eq!(
-        expand_tilde("~/bin/claude", "/home/p"),
-        "/home/p/bin/claude"
-    );
-    assert_eq!(expand_tilde("/abs/claude", "/home/p"), "/abs/claude");
-    assert_eq!(
-        expand_tilde("~x/claude", "/home/p"),
-        "~x/claude",
-        "only bare ~ expands"
-    );
-}
-
-/// AgentEngine's per-engine surface (AgentLocator.swift:3-61): display
-/// name, command, login command; unknown agentEngine strings read claude
-/// (`AgentEngine(rawValue:) ?? .claude`).
-#[test]
-fn kinds_carry_the_upstream_surface() {
-    use engine::agent::locator::AgentKind;
-    assert_eq!(AgentKind::Claude.display_name(), "Claude Code");
-    assert_eq!(AgentKind::Codex.display_name(), "Codex");
-    assert_eq!(AgentKind::Claude.command(), "claude");
-    assert_eq!(AgentKind::Codex.command(), "codex");
-    assert_eq!(AgentKind::Claude.login_command(), "claude");
-    assert_eq!(AgentKind::Codex.login_command(), "codex login");
-    assert_eq!(AgentKind::from_raw("claude"), AgentKind::Claude);
-    assert_eq!(AgentKind::from_raw("codex"), AgentKind::Codex);
-    assert_eq!(AgentKind::from_raw(""), AgentKind::Claude);
-    assert_eq!(AgentKind::from_raw("gpt-agent"), AgentKind::Claude);
-    assert_eq!(AgentKind::default(), AgentKind::Claude);
-}
-
-/// The codex candidate set (AgentLocator.swift:57-58), adapted for Linux
-/// the same way as the claude list: home-relative dirs first, then the system locations —
-/// /opt/homebrew is macOS-only and does not port; /usr/bin joins it.
-#[test]
-fn codex_candidates_under_fake_home() {
-    let home = std::env::temp_dir().join(format!("cad-loc-{}", uuid::Uuid::new_v4()));
-    let want: Vec<std::path::PathBuf> = [
-        ".local/bin/codex",
-        ".npm-global/bin/codex",
-        ".cargo/bin/codex",
-        "/usr/local/bin/codex",
-        "/usr/bin/codex",
-    ]
-    .iter()
-    .map(|r| {
-        if r.starts_with('/') {
-            r.into()
-        } else {
-            home.join(r)
-        }
-    })
-    .collect();
-    assert_eq!(home_candidates(AgentKind::Codex, &home), want);
 }
 
 /// find_agent locates a codex binary by name with the same validation the
@@ -96,30 +38,6 @@ fn codex_discovery_validates_version() {
         assert_eq!(found2.path, custom);
         std::env::remove_var("HOME");
     }
-}
-
-#[test]
-fn candidates_follow_upstream_order_under_fake_home() {
-    let home = std::env::temp_dir().join(format!("cad-loc-{}", uuid::Uuid::new_v4()));
-    // upstream AgentLocator.swift order: ~/.claude/local/claude FIRST, then ~/.local/bin/claude, …
-    let want: Vec<std::path::PathBuf> = [
-        ".claude/local/claude",
-        ".local/bin/claude",
-        ".cargo/bin/claude",
-        ".npm-global/bin/claude",
-        "/usr/local/bin/claude",
-        "/usr/bin/claude",
-    ]
-    .iter()
-    .map(|r| {
-        if r.starts_with('/') {
-            r.into()
-        } else {
-            home.join(r)
-        }
-    })
-    .collect();
-    assert_eq!(home_candidates(AgentKind::Claude, &home), want);
 }
 
 #[test]

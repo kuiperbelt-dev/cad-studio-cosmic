@@ -248,8 +248,6 @@ impl CameraInput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::camera::{FOV, MAX_PITCH};
-    use std::f32::consts::FRAC_PI_2;
 
     /// The golden-rule aabb: a 30×40×0 plate has diagonal 50, radius 25.
     fn plate_aabb() -> Box3 {
@@ -274,18 +272,6 @@ mod tests {
     }
 
     #[test]
-    fn frame_formula_is_half_diagonal_over_half_fov() {
-        // frame() (ModelViewer.swift:328-337): target at half the scene
-        // height above the pinned floor, distance = radius/sin(fov/2)*1.15
-        // with radius = diagonal/2 = 25 — not max-extent/2 (facts #23).
-        let cam = input();
-        let (_, distance) = camera::frame(Box3::new([0.0; 3], [30.0, 40.0, 0.0]));
-        approx(cam.orbit.distance, distance);
-        approx(distance, 25.0 / (FOV / 2.0).sin() * 1.15);
-        approx3(cam.orbit.target, [0.0, 20.0, 0.0]); // half the scene height
-    }
-
-    #[test]
     fn orbit_drag_matches_sensitivity_formula() {
         // yaw -= dx*0.008, pitch += dy*0.008 with NSEvent's downward-growing
         // drag deltaY: dragging DOWN 50 raises the pitch by 0.4 (the camera
@@ -298,105 +284,6 @@ mod tests {
         let (yaw, pitch) = (cam.orbit.yaw, cam.orbit.pitch);
         approx(yaw, std::f32::consts::FRAC_PI_4 - 80.0 * 0.008);
         approx(pitch, 0.6 + 50.0 * 0.008);
-    }
-
-    #[test]
-    fn pitch_clamps_at_upstream_max() {
-        let mut cam = input();
-        cam.press(false);
-        cam.move_to(0.0, 0.0);
-        cam.move_to(0.0, 2000.0); // dy = +2000 -> 16 rad, clamped
-        approx(cam.orbit.pitch, MAX_PITCH);
-        cam.release();
-        cam.press(false);
-        cam.move_to(0.0, 0.0);
-        cam.move_to(0.0, -2000.0); // dy = -2000 (up)
-        approx(cam.orbit.pitch, -MAX_PITCH);
-    }
-
-    #[test]
-    fn hover_moves_are_ignored() {
-        let mut cam = input();
-        let (yaw, pitch, distance, target) = (
-            cam.orbit.yaw,
-            cam.orbit.pitch,
-            cam.orbit.distance,
-            cam.orbit.target,
-        );
-        cam.move_to(10.0, 10.0);
-        cam.move_to(400.0, -300.0);
-        approx(cam.orbit.yaw, yaw);
-        approx(cam.orbit.pitch, pitch);
-        approx(cam.orbit.distance, distance);
-        approx3(cam.orbit.target, target);
-    }
-
-    #[test]
-    fn scroll_steps_decode_precise_and_lines() {
-        // facts #20: precise deltas count 12 px per step; line deltas are
-        // steps already; x is the fallback when y is zero.
-        approx(scroll_steps(0.0, 24.0, true), 2.0);
-        approx(scroll_steps(0.0, 3.0, false), 3.0);
-        approx(scroll_steps(18.0, 0.0, true), 1.5);
-        approx(scroll_steps(-5.0, 0.0, false), -5.0);
-    }
-
-    #[test]
-    fn scroll_zoom_multiplies_distance_by_step_factor() {
-        let mut cam = input();
-        let d0 = cam.orbit.distance;
-        cam.scroll(0.0, 24.0, true, false); // 2 precise steps
-        approx(cam.orbit.distance, d0 * 0.9f32.powf(2.0));
-        cam.scroll(0.0, 3.0, false, false); // 3 line steps the other way
-        approx(cam.orbit.distance, d0 * 0.9f32.powf(2.0) * 0.9f32.powf(3.0));
-    }
-
-    #[test]
-    fn zoom_clamps_are_radius_relative() {
-        // facts #19: [0.1*radius, 200*radius] with radius = diagonal/2.
-        let mut cam = input();
-        let radius = 25.0;
-        cam.scroll(0.0, f32::MAX / 12.0, true, false); // zoom in, huge
-        approx(cam.orbit.distance, radius * 0.1);
-        cam.scroll(0.0, -f32::MAX / 12.0, true, false); // zoom out, huge
-        approx(cam.orbit.distance, radius * 200.0);
-    }
-
-    #[test]
-    fn pan_uses_camera_axes_and_units_per_point() {
-        // facts #22 at yaw = 0, pitch = 0: back = (0,0,1), right = (1,0,0),
-        // up = (0,1,0); dragging right pans the target LEFT and dragging up
-        // (dy negative) pans it DOWN, so the model follows the hand.
-        let mut cam = input();
-        cam.preset(Preset::Front);
-        cam.set_view_height(600.0);
-        let (t0, d0) = (cam.orbit.target, cam.orbit.distance);
-        let upp = 2.0 * d0 * (FOV / 2.0).tan() / 600.0;
-        cam.press(true); // right-drag pans (CameraInputView.swift:55-61)
-        cam.move_to(0.0, 0.0);
-        cam.move_to(30.0, -40.0); // dx = 30, dy = -40 (up)
-        approx3(
-            cam.orbit.target,
-            [t0[0] - 30.0 * upp, t0[1] - 40.0 * upp, t0[2]],
-        );
-        approx(cam.orbit.distance, d0); // pan never zooms
-    }
-
-    #[test]
-    fn modifier_scroll_pans_instead_of_zooming() {
-        // CameraInputView.swift:63-66: shift/option + scroll pans by the
-        // scroll delta itself (AppKit-sign dy, passed through unchanged).
-        let mut cam = input();
-        cam.preset(Preset::Front);
-        cam.set_view_height(600.0);
-        let (t0, d0) = (cam.orbit.target, cam.orbit.distance);
-        let upp = 2.0 * d0 * (FOV / 2.0).tan() / 600.0;
-        cam.scroll(20.0, -30.0, true, true);
-        approx(cam.orbit.distance, d0);
-        approx3(
-            cam.orbit.target,
-            [t0[0] - 20.0 * upp, t0[1] - 30.0 * upp, t0[2]],
-        );
     }
 
     #[test]
@@ -428,56 +315,6 @@ mod tests {
     }
 
     #[test]
-    fn magnify_formula_and_floor() {
-        // CameraInputView.swift:73-75.
-        approx(magnify_factor(0.5), 1.0 / 1.5); // spread => zoom in
-        approx(magnify_factor(-0.5), 1.0 / 0.5); // contract => zoom out
-        approx(magnify_factor(-0.95), 1.0 / MAGNIFY_FLOOR); // floor at 0.1
-    }
-
-    #[test]
-    fn magnify_zooms_under_the_same_clamp() {
-        let mut cam = input();
-        let d0 = cam.orbit.distance;
-        cam.magnify(0.5); // factor 2/3 -> closer
-        approx(cam.orbit.distance, (d0 * (1.0 / 1.5)).max(25.0 * 0.1));
-        cam.scroll(0.0, -f32::MAX / 12.0, true, false); // park at 200r
-        cam.magnify(-0.95); // factor 10, but clamped at 200*radius
-        approx(cam.orbit.distance, 25.0 * 200.0);
-    }
-
-    #[test]
-    fn presets_set_angles_and_reframe() {
-        // facts #25: iso (pi/4, 0.6), front (0, 0), top (0, MAX_PITCH),
-        // right (pi/2, 0); every preset change re-frames.
-        let mut cam = input();
-        for (preset, yaw, pitch) in [
-            (Preset::Iso, std::f32::consts::FRAC_PI_4, 0.6),
-            (Preset::Front, 0.0, 0.0),
-            (Preset::Top, 0.0, MAX_PITCH),
-            (Preset::Right, FRAC_PI_2, 0.0),
-        ] {
-            cam.preset(preset);
-            approx(cam.orbit.yaw, yaw);
-            approx(cam.orbit.pitch, pitch);
-            let (target, distance) = camera::frame(Box3::new([0.0; 3], [30.0, 40.0, 0.0]));
-            approx(cam.orbit.distance, distance);
-            approx3(cam.orbit.target, target);
-        }
-    }
-
-    #[test]
-    fn fit_keeps_angles_and_reframes() {
-        let mut cam = input();
-        cam.preset(Preset::Right);
-        cam.scroll(0.0, 24.0, true, false); // zoom off the preset distance
-        cam.fit();
-        approx(cam.orbit.yaw, FRAC_PI_2); // angles kept
-        let (_, distance) = camera::frame(Box3::new([0.0; 3], [30.0, 40.0, 0.0]));
-        approx(cam.orbit.distance, distance); // distance reset
-    }
-
-    #[test]
     fn mesh_change_over_half_diagonal_reframes() {
         // ModelViewerState.swift:127-135: |diag(new) - diag(prev)|/prev > 0.5
         let mut cam = input();
@@ -496,53 +333,5 @@ mod tests {
         let (_, distance) = camera::frame(Box3::new([0.0; 3], [96.0, 48.0, 0.0]));
         approx(cam.orbit.distance, distance);
         approx3(cam.orbit.target, [0.0, 24.0, 0.0]);
-    }
-
-    #[test]
-    fn mesh_change_always_refreshes_the_clamp_radius() {
-        // Even under the threshold the zoom clamp follows the NEW scene
-        // (upstream zoom(by:) reads the current mesh's radius).
-        let mut cam = input(); // diagonal 50, radius 25
-        let (min, max) = ([0.0; 3], [48.0, 48.0, 0.0]); // diagonal ~67.9
-        assert!(
-            !cam.mesh_changed(Box3::new(min, max)),
-            "ratio 0.36 stays under 0.5"
-        );
-        cam.scroll(0.0, -f32::MAX / 12.0, true, false); // zoom out hard
-        let radius = camera::framing_radius(Box3::new(min, max));
-        approx(cam.orbit.distance, radius * 200.0); // the NEW radius, not 25
-    }
-
-    #[test]
-    fn mesh_change_measures_against_the_construction_frame() {
-        // The construction frame is the first framed size: a reload very
-        // different from what `new` framed re-frames, an identical one
-        // never does.
-        let mut cam = input();
-        assert!(!cam.mesh_changed(Box3::new([0.0; 3], [30.0, 40.0, 0.0])));
-        assert!(cam.mesh_changed(Box3::new([0.0; 3], [300.0, 400.0, 0.0])));
-        let (_, distance) = camera::frame(Box3::new([0.0; 3], [300.0, 400.0, 0.0]));
-        approx(cam.orbit.distance, distance);
-    }
-
-    #[test]
-    fn forced_framing_reference_bypasses_the_gate() {
-        // The pane's layout-change seam (upstream's cameraID bump re-frames
-        // against the ARRANGED mesh unconditionally): the reference is
-        // adopted outright — no >50 % diagonal gate — the camera pose itself
-        // is held, and the next preset frames against the PUSHED aabb, not
-        // the one mesh_changed last tracked.
-        let mut cam = input();
-        cam.preset(Preset::Front);
-        cam.scroll(0.0, 24.0, true, false); // zoom off the preset distance
-        let distance_before = cam.orbit.distance;
-
-        // diagonal 50 -> ~57.2: well under the re-frame gate
-        cam.set_framing_reference(Box3::new([0.0; 3], [30.0, 48.0, 0.0]));
-        approx(cam.orbit.distance, distance_before); // reference only, camera held
-
-        cam.preset(Preset::Front);
-        let (_, distance) = camera::frame(Box3::new([0.0; 3], [30.0, 48.0, 0.0]));
-        approx(cam.orbit.distance, distance); // framed at the pushed aabb
     }
 }

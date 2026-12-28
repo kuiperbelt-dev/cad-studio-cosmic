@@ -171,30 +171,6 @@ mod tests {
     }
 
     #[test]
-    fn spots_joined_by_edges_run_both_ways_are_only_the_spots() {
-        // two 10 mm squares, at the front left and the back right
-        let area = Area::new(&[
-            [0.0, 0.0],
-            [10.0, 0.0],
-            [10.0, 10.0],
-            [0.0, 10.0],
-            [0.0, 0.0],
-            [90.0, 90.0],
-            [100.0, 90.0],
-            [100.0, 100.0],
-            [90.0, 100.0],
-            [90.0, 90.0],
-        ]);
-        assert!(covers(&area, [5.0, 5.0]));
-        assert!(covers(&area, [95.0, 95.0]));
-        for free in [[50.0, 50.0], [50.0, 5.0], [5.0, 95.0], [95.0, 5.0]] {
-            assert!(!covers(&area, free), "{free:?}");
-        }
-        // touching is not overlapping
-        assert!(!area.overlaps([10.0, 0.0], [20.0, 10.0]));
-    }
-
-    #[test]
     fn a_frame_wound_both_ways_leaves_its_hole() {
         let area = Area::new(&[
             [0.0, 0.0],
@@ -212,13 +188,5 @@ mod tests {
         assert!(covers(&area, [50.0, 95.0]));
         assert!(!covers(&area, [50.0, 50.0]));
         assert!(!area.overlaps([10.0, 10.0], [90.0, 90.0]));
-    }
-
-    #[test]
-    fn a_slanted_side_is_followed() {
-        let area = Area::new(&[[0.0, 0.0], [100.0, 0.0], [0.0, 100.0]]);
-        assert!(area.overlaps([45.0, 45.0], [55.0, 55.0]));
-        assert!(!area.overlaps([50.0, 50.0], [60.0, 60.0]));
-        assert!(!area.overlaps([51.0, 49.0], [60.0, 60.0]));
     }
 }

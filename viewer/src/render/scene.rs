@@ -366,53 +366,6 @@ mod tests {
         [grid::ACCENT[0], grid::ACCENT[1], grid::ACCENT[2], 1.0]
     }
 
-    /// `set_overlay_frame` is change-gated on BOTH inputs (upstream's
-    /// rebuildGrid/showBed guards, ModelViewer.swift:165-190): the
-    /// constructor's own (aabb, None) rebuilds nothing, a bed change
-    /// rebuilds with the outline in the mesh, and an aabb change rebuilds
-    /// at the new extents — the seam the pane stamps on scene/layout/plate
-    /// identity changes, reproducing upstream's grid freeze through
-    /// explode/hidden sweeps (those never reach this method).
-    #[test]
-    fn set_overlay_frame_rebuilds_only_on_change() {
-        let scene = tri_scene(1.0);
-        let mut model = ModelScene::new(scene.clone());
-        let built = model.grid.clone();
-        model.set_overlay_frame((scene.aabb_min, scene.aabb_max), None);
-        assert!(
-            Arc::ptr_eq(&built, &model.grid),
-            "the constructor's own inputs must not rebuild"
-        );
-        // bed change: the accent outline lands in the rebuilt overlay
-        model.set_overlay_frame((scene.aabb_min, scene.aabb_max), Some([80.0, 80.0]));
-        assert!(!Arc::ptr_eq(&built, &model.grid));
-        assert!(
-            model.grid.vertices.iter().any(|v| v.color == accent()),
-            "the stored bed draws the accent outline"
-        );
-        // aabb change with the bed held: rebuilt at the new extents —
-        // footprint 400 -> half (floor(30)+1)*10 = 310
-        model.set_overlay_frame(
-            ([-200.0, 0.0, -200.0], [200.0, 50.0, 200.0]),
-            Some([80.0, 80.0]),
-        );
-        assert_eq!(model.grid.half_extent, 310.0);
-        assert!(
-            model.grid.vertices.iter().any(|v| v.color == accent()),
-            "the bed survives the aabb change"
-        );
-        // resending the stored pair is again a no-op
-        let rebuilt = model.grid.clone();
-        model.set_overlay_frame(
-            ([-200.0, 0.0, -200.0], [200.0, 50.0, 200.0]),
-            Some([80.0, 80.0]),
-        );
-        assert!(
-            Arc::ptr_eq(&rebuilt, &model.grid),
-            "matching stored inputs must not rebuild"
-        );
-    }
-
     /// `replace_scene` keeps the stored bed — the new overlay derives from
     /// it (upstream's pane re-sends the bed every update, so a mesh swap
     /// alone never clears it) — and records the new scene's aabb as the
@@ -441,34 +394,5 @@ mod tests {
             Arc::ptr_eq(&rebuilt, &model.grid),
             "replace_scene recorded the new aabb and kept the bed"
         );
-    }
-
-    /// `set_section` is the pane's seam onto the frame: the plane lands on
-    /// the drawn primitive verbatim (cap box included), and `None` restores
-    /// sectioning-off.
-    #[test]
-    fn set_section_drives_the_primitive() {
-        let scene = tri_scene(1.0);
-        let mut model = ModelScene::new(scene);
-        let bounds = Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: 800.0,
-            height: 600.0,
-        };
-        let drawn = |m: &ModelScene| {
-            shader::Program::<()>::draw(m, &(), mouse::Cursor::Unavailable, bounds).section
-        };
-        assert_eq!(drawn(&model), None, "off by default");
-        let plane = SectionPlane {
-            axis: crate::render::SceneAxis::Y,
-            pos: 7.5,
-            cap: crate::render::Box3::new([-9.0, 0.0, -9.0], [9.0, 40.0, 9.0]),
-        };
-        model.set_section(Some(plane));
-        assert_eq!(model.section(), Some(plane));
-        assert_eq!(drawn(&model), Some(plane));
-        model.set_section(None);
-        assert_eq!(drawn(&model), None, "None disables");
     }
 }

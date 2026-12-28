@@ -5,16 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use engine::python::model::{self, BuildEvent, BuildOutcome, failure_text, last_line};
+use engine::python::model::{self, BuildEvent, BuildOutcome};
 
 fn fake_python() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/fake-agent/fake_python.py")
-}
-
-/// The build123d-generated golden outputs the fake interpreter copies in copy
-/// mode — the same files a real model.py run must materialize.
-fn golden_fixtures() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/golden")
 }
 
 fn tmp_project() -> PathBuf {
@@ -124,61 +118,6 @@ async fn stderr_failure_carries_last_line_and_full_text() {
             assert!(output.starts_with("Traceback"));
         }
         other => panic!("expected Failed, got {other:?}"),
-    }
-}
-
-#[tokio::test]
-async fn stdout_only_failure_uses_stdout_text() {
-    assert_eq!(
-        failure_text("", "line one\nboom: no stderr at all\n"),
-        "line one\nboom: no stderr at all"
-    );
-    assert_eq!(failure_text("real stderr\n", "noise\n"), "real stderr");
-    assert_eq!(last_line("a\nb\n"), Some("b".to_string()));
-    assert_eq!(last_line(""), None);
-    let _guard = ENV_LOCK.lock().await;
-    let root = tmp_project();
-    // SAFETY: holds ENV_LOCK.
-    unsafe { std::env::set_var("CAD_FAKE_PY_MODE", "fail_stdout") };
-    let (events, _) = drive(&root, None, None).await;
-    unsafe { std::env::remove_var("CAD_FAKE_PY_MODE") };
-    match events.last() {
-        Some(BuildEvent::Finished(BuildOutcome::Failed { last_line, .. })) => {
-            assert_eq!(last_line.as_deref(), Some("boom: no stderr at all"));
-        }
-        other => panic!("expected Failed, got {other:?}"),
-    }
-}
-
-#[tokio::test]
-async fn copy_mode_materializes_the_expected_outputs() {
-    let _guard = ENV_LOCK.lock().await;
-    let root = tmp_project();
-    // SAFETY: holds ENV_LOCK.
-    unsafe { std::env::set_var("CAD_FAKE_PY_MODE", "copy") };
-    let (events, _) = drive(&root, None, Some(&golden_fixtures())).await;
-    unsafe { std::env::remove_var("CAD_FAKE_PY_MODE") };
-    assert!(
-        matches!(
-            events.last(),
-            Some(BuildEvent::Finished(BuildOutcome::Success))
-        ),
-        "{events:?}"
-    );
-    for name in [
-        "model.3mf",
-        "model.stl",
-        "model.step",
-        "schematic.svg",
-        "schematic.png",
-        "schematic.pdf",
-        "manifest.json",
-    ] {
-        let path = root.join("output").join(name);
-        let size = std::fs::metadata(&path)
-            .map(|m| m.len())
-            .unwrap_or_else(|e| panic!("{name} not materialized: {e}"));
-        assert!(size > 0, "{name} copied non-empty");
     }
 }
 

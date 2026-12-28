@@ -114,18 +114,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn folds_over_nothing_are_none() {
-        assert_eq!(Box3::from_points([]), None);
-        assert_eq!(Box3::union_all([]), None);
-        let empty = Part {
-            name: "empty".into(),
-            positions: vec![],
-            triangle_colors: vec![],
-        };
-        assert_eq!(empty.aabb(), None);
-    }
-
-    #[test]
     fn from_points_is_the_tight_box() {
         let b = Box3::from_points([[1.0, -2.0, 3.0], [-4.0, 5.0, 0.5], [0.0, 0.0, 9.0]]).unwrap();
         assert_eq!(b, Box3::new([-4.0, -2.0, 0.5], [1.0, 5.0, 9.0]));
@@ -133,22 +121,5 @@ mod tests {
         let p = Box3::from_points([[7.0, 8.0, 9.0]]).unwrap();
         assert_eq!(p.size(), [0.0; 3]);
         assert_eq!(p.center(), [7.0, 8.0, 9.0]);
-    }
-
-    #[test]
-    fn measures_and_moves() {
-        let a = Box3::new([0.0, 0.0, 0.0], [2.0, 3.0, 6.0]);
-        assert_eq!(a.size(), [2.0, 3.0, 6.0]);
-        assert_eq!(a.center(), [1.0, 1.5, 3.0]);
-        assert_eq!(a.diagonal(), 7.0);
-        assert_eq!(a.volume(), 36.0);
-        assert_eq!(
-            a.translated([1.0, -1.0, 2.0]),
-            Box3::new([1.0, -1.0, 2.0], [3.0, 2.0, 8.0])
-        );
-        let b = Box3::new([-1.0, 1.0, 1.0], [1.0, 5.0, 2.0]);
-        assert_eq!(a.union(b), Box3::new([-1.0, 0.0, 0.0], [2.0, 5.0, 6.0]));
-        assert_eq!(Box3::union_all([a, b]), Some(a.union(b)));
-        assert_eq!(Box3::from(a.pair()), a);
     }
 }

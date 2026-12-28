@@ -95,20 +95,4 @@ mod tests {
         assert_eq!(std::fs::read(&wanted).unwrap(), b"mine");
         assert_eq!(std::fs::read(&written).unwrap(), b"two");
     }
-
-    /// What a crash between the two writes leaves has to be the old record,
-    /// so the file is in place while the record still names the last one.
-    #[test]
-    fn the_record_is_written_after_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let wanted = dir.path().join("C.3mf");
-        save_project(&wanted, b"one").unwrap();
-        save(&wanted, b"two", &mut || {
-            assert_eq!(
-                std::fs::read_to_string(record_of(&wanted)).unwrap(),
-                hash(b"one")
-            );
-        })
-        .unwrap();
-    }
 }

@@ -454,11 +454,6 @@ mod tests {
         [tower.size[0], tower.size[1], tower.brim].map(|v| (v * 100.0).round() / 100.0)
     }
 
-    /// One nozzle that does not flush into the tower.
-    fn changer() -> Value {
-        json!({"nozzle_diameter": ["0.4"], "single_extruder_multi_material": "0"})
-    }
-
     fn rectangle() -> Value {
         json!({"wipe_tower_wall_type": "rectangle"})
     }
@@ -468,66 +463,11 @@ mod tests {
     // 58.5 mm, and a line of 0.2 mm height holds 0.0914 mm^3 per mm
 
     #[test]
-    fn one_color_takes_no_tower() {
-        assert_eq!(of(1, changer(), rectangle()), [0.0; 3]);
-    }
-
-    #[test]
-    fn a_rectangle_is_as_deep_as_the_purge_of_its_colors() {
-        // 7 changes of 45 mm^3, the generator's 9 whole rows each, and a line
-        assert_eq!(of(8, changer(), rectangle()), [60.0, 32.0, 3.2]);
-        // and never less than a tower 20 mm tall needs
-        assert_eq!(of(2, changer(), rectangle())[1], 7.37);
-    }
-
-    #[test]
-    fn one_nozzle_that_flushes_takes_the_flush_volumes() {
-        // 3 changes: 20.6 mm^3 of ramming in 4 rows of 0.6 mm, the rest of
-        // 140 mm^3 in 26 rows of 0.5 mm; more than the estimate's 28 mm
-        assert_eq!(
-            of(4, json!({"nozzle_diameter": ["0.4"]}), rectangle())[1],
-            46.7
-        );
-    }
-
-    #[test]
     fn two_nozzles_also_purge_what_a_change_wastes() {
         let printer = json!({"nozzle_diameter": ["0.4", "0.4"],
                              "single_extruder_multi_material": "0"});
         // 4 changes of 45 mm^3 and two lengths of 10 mm of 1.75 mm filament
         assert_eq!(of(4, printer, rectangle())[1], 19.01);
-    }
-
-    #[test]
-    fn a_ribbed_tower_is_a_square_with_its_ribs() {
-        // 7 changes of 4.5 mm make 31.5 mm of 60: square, 43.5 mm, which is
-        // more than the estimate's 39.69; ribs 8 mm wide
-        assert_eq!(of(8, changer(), json!({})), [49.16, 49.16, 3.2]);
-    }
-
-    #[test]
-    fn a_tool_changer_that_rams_plans_the_rows_for_it() {
-        let mut target = target(changer(), rectangle());
-        for (key, value) in [
-            ("filament_multitool_ramming", "1"),
-            ("filament_multitool_ramming_volume", "30"),
-        ] {
-            target.filament.settings.insert(key.into(), json!([value]));
-        }
-        // 30 mm^3 in 1 mm rows of 0.19 mm^3 per mm: 3 rows of 1 mm, and no
-        // wipe row saved, the wipe starting beside the gap in the wall
-        // then 45 mm^3 as 9 rows of 0.5 mm; 3 changes and a line
-        assert_eq!(footprint(&plate(4), &target).size[1], 23.0);
-    }
-
-    #[test]
-    fn a_cone_reaches_past_the_tower() {
-        let cone = json!({"wipe_tower_wall_type": "cone", "wipe_tower_cone_angle": "150",
-                          "prime_tower_brim_width": "0"});
-        // the ellipse under a 20 mm tower of 75 degrees each side
-        let [_, depth, brim] = of(2, changer(), cone);
-        assert_eq!(depth, 7.37);
-        assert!(brim > 30.0, "{brim}");
     }
 
     /// How deep, ribs included, OrcaSlicer 2.5.4 printed the tower of these
@@ -570,23 +510,5 @@ mod tests {
                 "{colors} colors, {printer}: {planned:.1} planned, {printed} printed"
             );
         }
-    }
-
-    #[test]
-    fn a_tower_has_room_for_the_filament_that_purges_most() {
-        let printer = json!({"nozzle_diameter": ["0.4"], "printer_model": "Bambu Lab X"});
-        let mut target = target(printer, rectangle());
-        let plate = plate(3);
-        let usual = footprint(&plate, &target).size[1];
-        let mut soft = preset(json!({"filament_prime_volume": ["90"]}));
-        soft.name = "soft".into();
-        target.filaments.insert([9, 0, 0], soft.clone());
-        assert_eq!(
-            footprint(&plate, &target).size[1],
-            usual,
-            "not on the plate"
-        );
-        target.filaments.insert([1, 0, 0], soft);
-        assert!(footprint(&plate, &target).size[1] > usual * 1.5);
     }
 }

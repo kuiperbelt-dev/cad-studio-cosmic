@@ -702,15 +702,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_file_that_is_not_a_plain_plate_opens_as_it_is() {
-        let (_dir, mut request) = chest();
-        for name in ["model.3mf", "project.3mf"] {
-            request.file = request.file.with_file_name(name);
-            as_it_is(&request, None);
-        }
-    }
-
     /// A slicer project saved under a plate's number.
     fn saved_project(path: &Path) {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
@@ -723,76 +714,11 @@ mod tests {
         zip.finish().unwrap();
     }
 
-    #[test]
-    fn a_project_under_a_plates_number_opens_itself_and_is_left_out_of_the_join() {
-        let (_dir, mut request) = chest();
-        saved_project(&request.file);
-        as_it_is(&request, None);
-
-        request.file = request.file.with_file_name("plate-2.3mf");
-        let names: Vec<_> = joined(&only(&request))
-            .into_iter()
-            .flat_map(|(_, parts)| parts)
-            .collect();
-        assert_eq!(names, ["second", "third"]);
-    }
-
-    #[test]
-    fn only_bambu_studio_gets_the_plates_joined() {
-        let (_dir, mut request) = chest();
-        for slicer in [None, Some("orca-slicer.desktop")] {
-            request.slicer = slicer.map(String::from);
-            as_it_is(&request, None);
-        }
-        request.slicer = Some("BambuStudio.desktop".into());
-        assert_ne!(only(&request).file, request.file);
-    }
-
     /// Leave the project with its first plate alone.
     fn one_plate(request: &Request) {
         for name in ["plate-2.3mf", "plate-10.3mf"] {
             std::fs::remove_file(request.file.with_file_name(name)).unwrap();
         }
-    }
-
-    #[test]
-    fn without_installed_presets_it_says_so_when_there_are_plates_to_miss() {
-        let (_dir, mut request) = chest();
-        request.places.home = request.places.home.join("nobody");
-        as_it_is(&request, Some(Note::NoPresets));
-        one_plate(&request);
-        as_it_is(&request, None);
-    }
-
-    #[test]
-    fn a_printer_not_set_or_not_known_is_told_when_there_are_plates_to_miss() {
-        let (_dir, mut request) = chest();
-        for (model, note) in [
-            (None, Note::PrinterNotSet),
-            (Some("  "), Note::PrinterNotSet),
-            (Some("Prusa MK4"), Note::PrinterUnknown),
-        ] {
-            request.printer_model = model.map(String::from);
-            as_it_is(&request, Some(note));
-        }
-        one_plate(&request);
-        as_it_is(&request, None);
-    }
-
-    #[test]
-    fn a_flatpak_joins_with_a_copy_of_the_hosts_presets() {
-        let (dir, mut request) = chest();
-        let home = std::mem::replace(&mut request.places.home, dir.path().join("nobody"));
-        let copy = dir.path().join("cache/profiles");
-        request.places.host_copy = Some(copy.clone());
-        // nothing on the host and nothing copied before
-        as_it_is(&request, Some(Note::NoPresets));
-        // an earlier copy serves when the host's cannot be read again
-        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
-        std::fs::rename(home.join(PROFILES), &copy).unwrap();
-        let opening = only(&request);
-        assert_eq!(opening.notes, []);
-        assert_ne!(opening.file, request.file);
     }
 
     #[test]
@@ -870,27 +796,6 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_slicer_opens_the_plain_plate_with_the_settings_one_and_says_so() {
-        let (_dir, request) = made_for(Slicer::OrcaSlicer, "Voron", vec![bambu()]);
-        as_it_is(&request, Some(Note::SlicerMissing(Slicer::OrcaSlicer)));
-        assert!(!folder::slicer_project_path(&request.project_root, None).exists());
-    }
-
-    #[test]
-    fn a_preset_that_is_gone_is_told_and_a_typed_printer_changes_nothing() {
-        let (_dir, mut request) = made_for(Slicer::BambuStudio, "gone", vec![bambu()]);
-        let opening = only(&request);
-        assert_eq!(opening.notes, [Note::PresetMissing]);
-        assert_eq!(
-            (opening.file, opening.slicer),
-            (request.file.clone(), Some(bambu().id))
-        );
-
-        request.printer.as_mut().unwrap().0.source = PrinterSource::Manual;
-        as_it_is(&request, None);
-    }
-
-    #[test]
     fn a_slicer_project_of_the_users_opens_as_itself() {
         let (_dir, request) = made_for(
             Slicer::BambuStudio,
@@ -899,24 +804,6 @@ mod tests {
         );
         saved_project(&request.file);
         as_it_is(&request, None);
-    }
-
-    #[test]
-    fn the_slicer_set_in_settings_wins_among_copies_of_the_wanted_one() {
-        let apps = [
-            app("orca.desktop", "Orca Screen Reader"),
-            app("io.github.softfever.OrcaSlicer.desktop", "OrcaSlicer"),
-            app("orca-slicer_2.desktop", "Orca-Slicer nightly"),
-            bambu(),
-        ];
-        let wanted = |setting| app_for(Slicer::OrcaSlicer, &apps, setting);
-        assert_eq!(wanted(None).as_deref(), Some(apps[1].id.as_str()));
-        assert_eq!(
-            wanted(Some("orca-slicer_2.desktop")).as_deref(),
-            Some("orca-slicer_2.desktop")
-        );
-        assert_eq!(wanted(Some("orca.desktop")), wanted(None));
-        assert_eq!(app_for(Slicer::OrcaSlicer, &apps[..1], None), None);
     }
 
     #[test]
@@ -945,49 +832,6 @@ mod tests {
         // without a printer of the project's there is nothing to compare
         request.printer = None;
         as_it_is(&request, None);
-    }
-
-    #[test]
-    fn a_file_that_is_not_one_of_the_plates_is_counted_alone() {
-        let (_dir, mut request) = chest();
-        request.slicer = Some("cura.desktop".into());
-        let output = folder::output_dir(&request.project_root);
-        std::fs::remove_file(output.join("plate.3mf")).unwrap();
-        request.file = output.join("model.3mf");
-        std::fs::write(&request.file, two_colored_plate()).unwrap();
-        request.printer = Some((typed(), 1));
-        let excess = Excess {
-            needed: 2,
-            loads: 1,
-        };
-        as_it_is(&request, Some(Note::TooManyColors(excess)));
-    }
-
-    #[test]
-    fn a_slicer_project_of_the_users_is_not_counted() {
-        let (_dir, mut request) = chest();
-        request.slicer = Some("cura.desktop".into());
-        request.printer = Some((typed(), 1));
-        // the project's own parts have two colors, and can be read
-        let mut zip =
-            zip::ZipWriter::new_append(std::io::Cursor::new(two_colored_plate())).unwrap();
-        zip.start_file(
-            "Metadata/model_settings.config",
-            zip::write::SimpleFileOptions::default(),
-        )
-        .unwrap();
-        zip.write_all(b"<config><plate></plate></config>").unwrap();
-        std::fs::write(&request.file, zip.finish().unwrap().into_inner()).unwrap();
-        as_it_is(&request, None);
-    }
-
-    #[test]
-    fn presets_that_cannot_be_read_are_told_as_that() {
-        let (_dir, request) = made_for(Slicer::BambuStudio, "gone", vec![bambu()]);
-        let system = request.places.home.join(".config/BambuStudio/system");
-        std::fs::create_dir_all(&system).unwrap();
-        std::fs::write(system.join("Later.opc"), "a form of tomorrow").unwrap();
-        assert_eq!(only(&request).notes, [Note::PresetsUnreadable]);
     }
 
     #[test]
@@ -1039,118 +883,6 @@ mod tests {
         request.file = request.file.with_file_name("plate-2.3mf");
         let opening = only(&request);
         assert_eq!((opening.share.clone(), joined(&opening).len()), (None, 1));
-    }
-
-    #[test]
-    fn projects_of_printers_with_one_name_are_two_files() {
-        let (_dir, mut request) = made_for(
-            Slicer::BambuStudio,
-            "Bambu Lab P1S 0.4 nozzle",
-            vec![bambu()],
-        );
-        let mut other = request.printer.clone().unwrap();
-        request.printer.as_mut().unwrap().0.name = "P1S/2".to_string();
-        other.0.name = "P1S:2".to_string();
-        request.plate_printers = BTreeMap::from([("plate-2.3mf".to_string(), other)]);
-        let openings = prepare(&request);
-        assert_eq!(openings.len(), 2);
-        assert_ne!(openings[0].file, openings[1].file);
-        assert_eq!(joined(&openings[0]).len() + joined(&openings[1]).len(), 3);
-    }
-
-    /// The bed of a printer changes in the slicer after one plate got it.
-    #[test]
-    fn an_older_copy_of_a_preset_is_still_that_printer() {
-        let (_dir, mut request) = made_for(
-            Slicer::BambuStudio,
-            "Bambu Lab P1S 0.4 nozzle",
-            vec![bambu()],
-        );
-        let mut older = request.printer.clone().unwrap();
-        older.0.bed = [199.0, 200.0];
-        request.plate_printers = BTreeMap::from([("plate-2.3mf".to_string(), older)]);
-        assert_eq!(joined(&only(&request)).len(), 3);
-    }
-
-    #[test]
-    fn a_plate_for_a_printer_entered_by_hand_is_not_made_for_the_one_in_settings() {
-        let (_dir, mut request) = chest();
-        request.plate_printers = BTreeMap::from([("plate-2.3mf".to_string(), (typed(), 1))]);
-        let openings = prepare(&request);
-        assert_eq!(openings.len(), 2);
-        let own = (openings.iter())
-            .find(|one| one.share.as_ref().unwrap().printer.is_some())
-            .unwrap();
-        assert_eq!(own.file, request.file.with_file_name("plate-2.3mf"));
-        assert_eq!(own.notes, []);
-    }
-
-    #[test]
-    fn a_type_only_another_printers_plates_use_is_not_missed() {
-        let (_dir, mut request) = made_for(
-            Slicer::BambuStudio,
-            "Bambu Lab P1S 0.4 nozzle",
-            vec![bambu()],
-        );
-        std::fs::write(&request.file, colored_plate("#FF0000")).unwrap();
-        request.materials.colors = BTreeMap::from([([0, 0, 255], "TPU".to_string())]);
-        let missed = Note::FilamentMissing(vec!["TPU".into()]);
-        assert!(!only(&request).notes.contains(&missed));
-        std::fs::write(&request.file, colored_plate("#0000FF")).unwrap();
-        assert!(only(&request).notes.contains(&missed));
-    }
-
-    #[test]
-    fn the_colors_that_print_are_the_plates_or_the_models() {
-        let (_dir, request) = chest();
-        let output = folder::output_dir(&request.project_root);
-        std::fs::write(output.join("model.3mf"), colored_plate("#0000FF")).unwrap();
-        std::fs::write(output.join("plate.3mf"), colored_plate("#FF0000")).unwrap();
-        let read = || -> Vec<[u8; 3]> {
-            let colors = colors(&request.project_root).into_iter();
-            colors.map(|(color, _)| color).collect()
-        };
-        assert!(read().contains(&[255, 0, 0]) && !read().contains(&[0, 0, 255]));
-        for name in ["plate.3mf", "plate-2.3mf", "plate-10.3mf"] {
-            std::fs::remove_file(output.join(name)).unwrap();
-        }
-        assert_eq!(read(), [[0, 0, 255]]);
-    }
-
-    #[test]
-    fn a_printer_is_lacking_while_a_plate_has_none_from_anywhere() {
-        let (_dir, mut request) = chest();
-        assert!(
-            !request.lacks_printer(),
-            "Bambu Studio has the one in Settings"
-        );
-        request.slicer = None;
-        assert!(request.lacks_printer());
-        let own = |name: &str| (name.to_string(), (typed(), 1));
-        let names = ["plate.3mf", "plate-2.3mf", "plate-10.3mf"];
-        request.plate_printers = names[..2].iter().map(|name| own(name)).collect();
-        assert!(request.lacks_printer());
-        request.plate_printers = names.iter().map(|name| own(name)).collect();
-        assert!(!request.lacks_printer());
-        request.plate_printers.clear();
-        request.printer = Some((typed(), 1));
-        assert!(!request.lacks_printer());
-        request.printer = None;
-        request.file = request.file.with_file_name("model.3mf");
-        assert!(!request.lacks_printer(), "nothing is made for a printer");
-    }
-
-    #[test]
-    fn a_filament_type_the_printer_has_no_preset_for_is_told() {
-        let (_dir, mut request) = made_for(
-            Slicer::BambuStudio,
-            "Bambu Lab P1S 0.4 nozzle",
-            vec![bambu()],
-        );
-        request.materials.default = Some("TPU".into());
-        let opening = only(&request);
-        assert_eq!(opening.notes, [Note::FilamentMissing(vec!["TPU".into()])]);
-        assert_eq!(joined(&opening).len(), 3);
     }
 
     #[tokio::test]

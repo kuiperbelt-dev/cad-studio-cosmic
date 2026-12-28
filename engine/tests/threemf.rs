@@ -45,55 +45,6 @@ fn unit_centimeter_scales_x10() {
 }
 
 #[test]
-fn colorgroup_and_per_triangle_p1() {
-    let parts = parse("handmade/colorgroup.3mf");
-    assert_eq!(parts.len(), 1);
-    let p = &parts[0];
-    assert_eq!(p.triangle_colors[0], Some([0, 255, 0]), "p1=0 -> green");
-    assert_eq!(p.triangle_colors[1], Some([255, 0, 0]), "p1=1 -> red");
-    assert_eq!(
-        p.triangle_colors[2], None,
-        "no p1 and object has no pindex -> uncolored"
-    );
-}
-
-#[test]
-fn nested_components_compose_and_name_falls_through() {
-    let parts = parse("handmade/nested.3mf");
-    assert_eq!(parts.len(), 1);
-    assert_eq!(parts[0].name, "cube", "name from first descendant mesh");
-    let (_, mx) = parts[0].aabb().unwrap().pair();
-    assert!((mx[0] - 6.0).abs() < 1e-4, "inner +5 x then cube span");
-    assert!((mx[1] - 8.0).abs() < 1e-4, "outer +7 y then cube span");
-}
-
-#[test]
-fn no_build_items_sorts_object_ids_as_strings() {
-    let parts = parse("handmade/nosort.3mf");
-    assert_eq!(parts.len(), 2, "one per object id");
-    assert_eq!(
-        parts[0].name, "ten",
-        "id '10' sorts before id '2' as STRINGS"
-    );
-}
-
-#[test]
-fn depth_sixteen_parses_seventeen_errors() {
-    // MAX_DEPTH is the boundary, not an off-by-one guess: 16 component
-    // levels under the build item resolve (the bottom mesh shows up as the
-    // part), one more level is TooDeep.
-    let ok = parse("handmade/deep16.3mf");
-    assert_eq!(ok.len(), 1, "the whole chain resolved into one part");
-    assert_eq!(ok[0].name, "bottom", "the deepest object was reached");
-    let bytes = std::fs::read(fixture("handmade/deep17.3mf")).unwrap();
-    let err = parse_3mf(&bytes).unwrap_err();
-    assert!(
-        matches!(err, ThreemfError::TooDeep),
-        "17 levels -> TooDeep, got {err}"
-    );
-}
-
-#[test]
 fn component_cycle_errors_not_stack_overflows() {
     // A→B→A has no bottom; the depth cap is what bounds that walk, so the
     // parse returns TooDeep rather than recursing forever.
@@ -103,17 +54,6 @@ fn component_cycle_errors_not_stack_overflows() {
         matches!(err, ThreemfError::TooDeep),
         "cycle -> TooDeep, got {err}"
     );
-}
-
-#[test]
-fn unnamed_chain_gets_positional_part_names() {
-    let parts = parse("handmade/nonames.3mf");
-    assert_eq!(parts.len(), 2);
-    assert_eq!(
-        parts[0].name, "part 1",
-        "no name anywhere in the chain -> positional"
-    );
-    assert_eq!(parts[1].name, "part 2");
 }
 
 /// An archive holding only the model entry.

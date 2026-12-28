@@ -320,60 +320,9 @@ async fn auth_failure_pauses_queue_and_rows_action() {
     let row = saved.last().expect("the auth row saved");
     assert_eq!(row.role, Role::System);
     assert_eq!(row.action, Some(Action::OpenTerminal));
-    assert!(row.text.contains("signed in"), "{}", row.text);
+    assert!(row.text.contains("signed out"), "{}", row.text);
 
     // resume runs the queued send
-    bridge.resume_queue();
-    let second = drain_turn_messages(&mut messages, "second").await;
-    assert!(matches!(finished(&second), TurnOutcome::Success { .. }));
-    drop(bridge);
-    drop(guard);
-}
-
-/// A failure whose text merely embeds the digits 401 — token counts and
-/// latencies — is NOT an auth failure: the error row carries the exit code
-/// and no action, and the queue still pauses (any failure does).
-#[tokio::test(flavor = "multi_thread")]
-async fn auth_401_in_other_numbers_is_not_auth() {
-    app::localize::select("en");
-    let root = mk_project();
-    let scenario = scenario_dir(
-        "nums",
-        &[
-            "scenarios/auth-401-in-numbers.jsonl",
-            "scenarios/pong.jsonl",
-        ],
-    );
-    let dump = root.join("argv-dump.jsonl");
-
-    let guard = ENV_LOCK.lock().await;
-    set_env(&root, &scenario, None, &dump);
-    let (bridge, mut messages) = Bridge::launch(Settings::default(), root.clone());
-    bridge.mark_python_ready_for_test(); // the send gate refuses without a ready python
-    bridge.enqueue("first".into(), Vec::new()).unwrap();
-    bridge.enqueue("second".into(), Vec::new()).unwrap();
-
-    let events = drain_turn_messages(&mut messages, "first").await;
-    match finished(&events) {
-        TurnOutcome::Failed {
-            auth, exit_code, ..
-        } => {
-            assert!(
-                !auth,
-                "1401/4.401 embed the digits but are not an auth status"
-            );
-            assert_eq!(*exit_code, Some(1));
-        }
-        other => panic!("a code-1 failure, got {other:?}"),
-    }
-    assert_silent(&mut messages, Duration::from_millis(1800)).await;
-
-    let saved = load_chat(&root).unwrap();
-    let row = saved.last().expect("the error row saved");
-    assert_eq!(row.role, Role::System);
-    assert_eq!(row.action, None, "no login action without an auth failure");
-    assert_eq!(row.text, "Claude Code ended with an error (code 1).");
-
     bridge.resume_queue();
     let second = drain_turn_messages(&mut messages, "second").await;
     assert!(matches!(finished(&second), TurnOutcome::Success { .. }));

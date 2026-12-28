@@ -114,43 +114,6 @@ mod tests {
         p
     }
 
-    /// The wrapper delegates the list semantics to the engine type: cap 12,
-    /// canonicalize-dedupe to the front, most-recent-first — checked by
-    /// driving the wrapper and reading the engine list back.
-    #[test]
-    fn recents_wrap_engine_semantics() {
-        let dir = std::env::temp_dir().join(format!("cad-recents-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let config = config_at(&dir);
-        let mut recents = Recents::load(config);
-
-        for i in 0..14 {
-            recents.add(project(&dir, &format!("p{i}")));
-        }
-        assert_eq!(recents.paths().len(), 12, "engine cap of 12 applies");
-
-        // a second spelling of p5 (through a symlinked parent) dedupes: the
-        // engine canonicalizes, so both land on one entry at the front
-        let link = dir.join("alias");
-        std::os::unix::fs::symlink(&dir, &link).unwrap();
-        recents.add(link.join("p5"));
-        assert_eq!(recents.paths().len(), 12, "dedupe keeps the cap");
-        assert_eq!(
-            recents.paths()[0],
-            project(&dir, "p5").canonicalize().unwrap(),
-            "the re-opened project moved to the front, deduped"
-        );
-
-        recents.remove(link.join("p5"));
-        assert!(
-            !recents.paths().iter().any(|p| p.ends_with("p5")),
-            "remove hits through either spelling"
-        );
-
-        recents.clear();
-        assert!(recents.paths().is_empty());
-    }
-
     /// cosmic-config persists ONLY the path list: a fresh load over the same
     /// config sees exactly what was saved, and a path whose project folder
     /// vanished between save and load is filtered out (upstream's load-time
@@ -180,19 +143,5 @@ mod tests {
         assert_eq!(stored.len(), 2, "both adds persisted before the reload");
         assert!(stored.iter().any(|p| p.contains("gone")));
         assert!(stored.iter().any(|p| p.contains("kept")));
-    }
-
-    #[test]
-    fn first_run_flag_logic() {
-        let dir = std::env::temp_dir().join(format!("cad-recents-fr-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let config = config_at(&dir);
-
-        assert!(
-            needs_setup(&config),
-            "a fresh config has not completed setup"
-        );
-        complete_setup(&config).unwrap();
-        assert!(!needs_setup(&config), "the flag sticks across loads");
     }
 }

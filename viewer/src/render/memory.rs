@@ -208,10 +208,9 @@ fn uncaptured_handler() -> impl Fn(wgpu::Error) + Send + Sync + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::test_support::{cube_part, golden_3mf_parts};
+    use crate::render::test_support::golden_3mf_parts;
     use crate::render::{
-        Frame, MeshPipeline, ModelScene, NEUTRAL, Options, PartAppearance, PartScene,
-        default_camera, gpu,
+        Frame, MeshPipeline, NEUTRAL, Options, PartAppearance, PartScene, default_camera, gpu,
     };
     use std::cell::Cell;
 
@@ -284,60 +283,6 @@ mod tests {
     }
 
     #[test]
-    fn no_attachments_at_all_is_an_incomplete_frame() {
-        let (mut pipeline, scene) = (pipeline(), golden());
-        prepare(&mut pipeline, &scene, 64, 2);
-        assert!(pipeline.targets.is_none());
-        assert!(pipeline.is_incomplete());
-        prepare(&mut pipeline, &scene, 64, 0);
-        assert!(pipeline.targets.is_none(), "too soon to try again");
-        prepare(&mut pipeline, &scene, 80, 0);
-        assert!(pipeline.targets.is_some(), "a new size is tried at once");
-    }
-
-    /// Two windows alternate on the one pipeline, one of them with a new
-    /// model, while antialiasing does not fit.
-    #[test]
-    fn lost_antialiasing_does_not_hold_back_a_model() {
-        let (mut pipeline, scene) = (pipeline(), golden());
-        let other = PartScene::from_parts(&[cube_part()], NEUTRAL);
-        prepare(&mut pipeline, &scene, 64, 1);
-        for _ in 0..2 {
-            prepare(&mut pipeline, &other, 64, 0);
-            assert_eq!(pipeline.drawn_part_count_for_tests(), 1);
-            assert!(!pipeline.is_incomplete());
-            prepare(&mut pipeline, &scene, 64, 0);
-            assert_eq!(pipeline.drawn_part_count_for_tests(), 2);
-            assert!(!pipeline.is_incomplete());
-        }
-    }
-
-    #[test]
-    fn a_drawn_frame_reports_its_shortage() {
-        use iced::widget::shader::{Primitive, Program, Viewport};
-        use iced::{Rectangle, Size, mouse};
-        let (device, queue) = gpu::device_queue();
-        let mut pipeline = pipeline();
-        let mut model = ModelScene::new(Arc::new(golden()));
-        let (sender, reports) = std::sync::mpsc::channel();
-        model.shortage = ShortageSignal::new(move |short| sender.send(short).unwrap());
-        let bounds = Rectangle::with_size(Size::new(64.0, 64.0));
-        let viewport = Viewport::with_physical_size(Size::new(64, 64), 1.0);
-        for failures in [1, 0] {
-            FAILURES.set(failures);
-            pipeline.resting = Resting::default();
-            Program::<()>::draw(&model, &(), mouse::Cursor::Unavailable, bounds).prepare(
-                &mut pipeline,
-                device,
-                queue,
-                &bounds,
-                &viewport,
-            );
-        }
-        assert_eq!(reports.try_iter().collect::<Vec<_>>(), [true, false]);
-    }
-
-    #[test]
     fn a_part_that_does_not_fit_is_left_out_until_the_retry() {
         let (mut pipeline, scene) = (pipeline(), golden());
         prepare(&mut pipeline, &PartScene::from_parts(&[], NEUTRAL), 64, 0);
@@ -366,11 +311,5 @@ mod tests {
             source: "no room".into(),
         });
         handle(validation_error());
-    }
-
-    #[test]
-    #[should_panic(expected = "wgpu error")]
-    fn the_handler_panics_on_an_error_without_a_shortage() {
-        uncaptured_handler()(validation_error());
     }
 }

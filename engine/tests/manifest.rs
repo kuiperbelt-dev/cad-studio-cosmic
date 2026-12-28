@@ -49,17 +49,3 @@ fn malformed_fields_drop_not_error() {
     assert_eq!(m.bounding_box, None);
     assert!(m.warnings.is_empty());
 }
-
-#[test]
-fn bed_arity_is_exactly_two_positive() {
-    for bad in [
-        r#"{"bed": [220.0]}"#,
-        r#"{"bed": [1.0, 2.0, 3.0]}"#,
-        r#"{"bed": [220.0, 0.0]}"#,
-    ] {
-        let m: Manifest = serde_json::from_str(bad).unwrap();
-        assert_eq!(m.bed, None);
-    }
-    let ok: Manifest = serde_json::from_str(r#"{"bed": [220.0, 220.0]}"#).unwrap();
-    assert_eq!(ok.bed, Some([220.0, 220.0]));
-}

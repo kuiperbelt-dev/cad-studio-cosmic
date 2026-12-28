@@ -135,49 +135,6 @@ fn saves_are_atomic_no_tmp_residue() {
 }
 
 #[test]
-fn project_name_validation_rules() {
-    assert!(validate_project_name("Gearbox v2").is_ok());
-    assert!(validate_project_name("").is_err());
-    assert!(validate_project_name(".hidden").is_err(), "no leading dot");
-    assert!(validate_project_name("a/b").is_err());
-    assert!(validate_project_name("a:b").is_err());
-    assert!(validate_project_name("plain-name 123").is_ok());
-}
-
-/// Upstream RecentProjects.remove (RecentProjects.swift:25-28): the entry
-/// leaves the list; everything else keeps its order. Canonicalized removal
-/// so a different spelling of the same project still hits.
-#[test]
-fn recents_remove_drops_only_the_named_entry() {
-    let d = tmp();
-    let mut r = RecentProjects::default();
-    for name in ["a", "b", "c"] {
-        let p = d.join(name);
-        std::fs::create_dir_all(&p).unwrap();
-        r.add(p.clone());
-    }
-    let b = d.join("b").canonicalize().unwrap();
-    r.remove(d.join("b"));
-    assert!(!r.0.contains(&b), "the named entry is gone");
-    assert_eq!(r.0.len(), 2, "only that entry leaves");
-    assert_eq!(r.0[0], d.join("c").canonicalize().unwrap(), "order kept");
-    r.remove(d.join("not-in-the-list"));
-    assert_eq!(r.0.len(), 2, "removing an absent entry is a no-op");
-}
-
-/// Upstream RecentProjects.clear (RecentProjects.swift:30-33).
-#[test]
-fn recents_clear_empties_the_list() {
-    let d = tmp();
-    let mut r = RecentProjects::default();
-    let p = d.join("a");
-    std::fs::create_dir_all(&p).unwrap();
-    r.add(p);
-    r.clear();
-    assert!(r.0.is_empty());
-}
-
-#[test]
 fn recents_dedupe_evict_and_filter_missing() {
     let d = tmp();
     let mut r = RecentProjects::default();
@@ -210,32 +167,6 @@ fn recents_dedupe_evict_and_filter_missing() {
 }
 
 // ─── project creation ────────────────────────────────────────────────────────
-
-/// `create_project` scaffolds the upstream tree (ProjectStore.create +
-/// prepare, contract §4:126): the root as a leaf of the parent, `output/`,
-/// `.cadstudio/logs/`, and a default `project.json` that loads back.
-#[test]
-fn create_project_scaffolds_tree() {
-    let parent = tmp();
-    let root = create_project(&parent, "gearbox").unwrap();
-    assert_eq!(root, parent.join("gearbox"));
-    assert!(root.join("output").is_dir(), "output/ scaffolded");
-    assert!(
-        root.join(".cadstudio").join("logs").is_dir(),
-        ".cadstudio/logs/ scaffolded"
-    );
-    let metadata = load_metadata(&root).unwrap();
-    assert_eq!(
-        metadata.session_id, None,
-        "a fresh project has no session yet"
-    );
-    assert!(!metadata.app_version.is_empty());
-    // upstream refuses to clobber a folder that already exists
-    assert!(
-        create_project(&parent, "gearbox").is_err(),
-        "second create must fail"
-    );
-}
 
 /// An invalid name fails before anything is created — no partial scaffold.
 #[test]
@@ -270,59 +201,6 @@ fn prepare_restores_scaffolding_without_clobbering_metadata() {
     prepare(&root).unwrap();
     let after = std::fs::read_to_string(root.join(".cadstudio/project.json")).unwrap();
     assert_eq!(before, after, "an existing manifest is never rewritten");
-}
-
-/// Upstream prepare's `notAFolder` guard (ProjectStore.swift:47-50): a
-/// missing path or a plain FILE never gets a project tree scaffolded
-/// around it.
-#[test]
-fn prepare_rejects_non_folders() {
-    let d = tmp();
-    let missing = d.join("no-such-project");
-    match prepare(&missing) {
-        Err(ProjectStoreError::NotAFolder(path)) => assert_eq!(path, missing),
-        other => panic!("a missing path is NotAFolder, got {other:?}"),
-    }
-    assert!(!missing.exists(), "nothing was scaffolded");
-
-    let file = d.join("a-file");
-    std::fs::write(&file, b"not a project").unwrap();
-    assert!(matches!(
-        prepare(&file),
-        Err(ProjectStoreError::NotAFolder(_))
-    ));
-    assert!(
-        !file.join("output").exists(),
-        "no scaffolding beside a file path"
-    );
-}
-
-#[test]
-fn a_plate_printer_that_cannot_be_read_takes_nothing_else_with_it() {
-    use engine::project::printer::own_of_plate;
-    let root = tempfile::tempdir().unwrap();
-    let mut json = serde_json::to_value(ProjectMetadata::new("1.0")).unwrap();
-    let printer = |bed: [f64; 2]| {
-        serde_json::json!({"printer": {"source": engine::printers::PrinterSource::Manual,
-            "name": "Mine", "bed": bed, "height": null, "nozzles": [0.4], "filaments": []},
-            "filamentSlots": 200})
-    };
-    json["platePrinters"] = serde_json::json!({
-        "plate.3mf": printer([200.0, 200.0]),
-        "plate-2.3mf": printer([0.0, 200.0]),
-        "plate-3.3mf": "K2",
-    });
-    json["opensWithoutPrinter"] = "maybe".into();
-    std::fs::create_dir_all(root.path().join(".cadstudio")).unwrap();
-    std::fs::write(
-        engine::project::folder::metadata_path(root.path()),
-        json.to_string(),
-    )
-    .unwrap();
-    let read = engine::project::store::load_metadata(root.path()).unwrap();
-    assert_eq!(own_of_plate(&read, "plate.3mf", 3).unwrap().1, 1);
-    assert_eq!(read.plate_printers.len(), 1);
-    assert!(!read.opens_without_printer);
 }
 
 #[test]

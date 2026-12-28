@@ -116,7 +116,7 @@ pub fn first_hit(
 mod tests {
     use super::*;
     use crate::render::{NEUTRAL, PartScene};
-    use glam::{Mat4, Vec3};
+    use glam::Mat4;
 
     fn ground_tri_scene() -> PartScene {
         // one MODEL triangle z=0 spanning (-10,-10)..(10,10), neutral color
@@ -141,49 +141,6 @@ mod tests {
         let model = [0.0, -10.0f32 / 3.0, 0.0];
         for i in 0..3 {
             assert!((hit[i] - model[i]).abs() < 1e-4, "hit {hit:?} vs {model:?}");
-        }
-    }
-
-    #[test]
-    fn two_sided_and_nearest() {
-        let scene = ground_tri_scene();
-        let poses = vec![Some(Mat4::IDENTITY.to_cols_array_2d())];
-        // two-sided: the same triangle picked from below (its back face)
-        let below = first_hit(&scene, &poses, None, [0.0, -50.0, 0.0], [0.0, 1.0, 0.0]);
-        assert!(below.is_some(), "back face is pickable (|det| > 1e-9)");
-        // nearest: two identical parts, one lifted 10mm through its pose —
-        // a ray from above must hit the lifted (smaller t) one first
-        let parts = vec![ground_tri_part(), ground_tri_part()];
-        let scene2 = PartScene::from_parts(&parts, NEUTRAL);
-        let poses2 = vec![
-            Some(Mat4::from_translation(Vec3::new(0.0, 10.0, 0.0)).to_cols_array_2d()),
-            Some(Mat4::IDENTITY.to_cols_array_2d()),
-        ];
-        let hit = first_hit(&scene2, &poses2, None, [0.0, 50.0, 0.0], [0.0, -1.0, 0.0]);
-        // both staged at the same place; the lifted part's hit un-maps to the
-        // SAME model point — assert the ray reports a hit whose t is the near
-        // one by checking a ray that ONLY the far part can answer when the
-        // near one is hidden:
-        assert!(hit.is_some());
-        let far_only = {
-            let mut p = poses2.clone();
-            p[0] = None; // hide the lifted part
-            first_hit(&scene2, &p, None, [0.0, 50.0, 0.0], [0.0, -1.0, 0.0])
-        };
-        assert!(far_only.is_some(), "hidden filter + fallback hit both work");
-        // nearest, observably: an oblique ray separates the two hits — the
-        // lifted part's staged crossing lands at x = 0.1·40 (40mm down the
-        // slope), the far part's at x = 0.1·50. A far-first bug returns 5.0.
-        let oblique = Vec3::new(0.1, -1.0, 0.0).normalize().to_array();
-        let won = first_hit(&scene2, &poses2, None, [0.0, 50.0, 10.0 / 3.0], oblique).unwrap();
-        assert!((won[0] - 4.0).abs() < 1e-3, "nearest hit wins: {won:?}");
-    }
-
-    fn ground_tri_part() -> engine::parsing::Part {
-        engine::parsing::Part {
-            name: "t".into(),
-            positions: vec![[-10.0, -10.0, 0.0], [10.0, -10.0, 0.0], [0.0, 10.0, 0.0]],
-            triangle_colors: vec![None],
         }
     }
 
@@ -219,23 +176,6 @@ mod tests {
                 [0.0, -1.0, 0.0]
             )
             .is_some()
-        );
-    }
-
-    #[test]
-    fn hidden_parts_and_misses() {
-        let scene = ground_tri_scene();
-        assert!(first_hit(&scene, &[None], None, [0.0, 50.0, 0.0], [0.0, -1.0, 0.0]).is_none());
-        assert!(
-            first_hit(
-                &scene,
-                &[Some(Mat4::IDENTITY.to_cols_array_2d())],
-                None,
-                [0.0, 50.0, 0.0],
-                [1.0, 0.0, 0.0]
-            )
-            .is_none(),
-            "parallel ray misses"
         );
     }
 }

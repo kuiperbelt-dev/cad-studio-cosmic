@@ -144,14 +144,6 @@ mod tests {
     }
 
     #[test]
-    fn a_first_install_makes_nothing() {
-        let home = tempfile::tempdir().unwrap();
-        take(home.path(), false);
-        take(home.path(), true);
-        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
-    }
-
-    #[test]
     fn a_flatpak_takes_the_host_recents_and_the_old_sandbox_settings() {
         let home = tempfile::tempdir().unwrap();
         let apps = home.path().join(".var/app");

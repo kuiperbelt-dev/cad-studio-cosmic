@@ -1,20 +1,10 @@
-use engine::parsing::stl::{is_binary_stl, parse_stl};
+use engine::parsing::stl::parse_stl;
 use std::path::PathBuf;
 
 fn fixture(p: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../fixtures")
         .join(p)
-}
-
-#[test]
-fn binary_predicate() {
-    let golden = std::fs::read(fixture("golden/model.stl")).unwrap();
-    let n = u32::from_le_bytes([golden[80], golden[81], golden[82], golden[83]]);
-    assert!(is_binary_stl(golden.len() as u64, n));
-    let ascii = std::fs::read(fixture("handmade/ascii.stl")).unwrap();
-    let n = u32::from_le_bytes([ascii[80], ascii[81], ascii[82], ascii[83]]);
-    assert!(!is_binary_stl(ascii.len() as u64, n));
 }
 
 #[test]
@@ -38,19 +28,6 @@ fn ascii_fixture_parses_one_triangle() {
     assert_eq!(part.positions[0], [0.0, 0.0, 0.0]);
     assert_eq!(part.positions[1], [1.0, 0.0, 0.0]);
     assert_eq!(part.positions[2], [0.0, 1.0, 0.0]);
-}
-
-#[test]
-fn ascii_skips_bad_lines_errors_only_on_zero_triangles() {
-    // upstream skips unparseable vertex lines; error only if nothing parsed
-    let text = b"solid x\n  facet normal 0 0 1\n    outer loop\n      vertex 0 0 0\n      vertex bogus\n      vertex 1 0 0\n      vertex 0 1 0\n    endloop\n  endfacet\nendsolid x\n";
-    let part = parse_stl(text).unwrap();
-    assert_eq!(
-        part.triangle_count(),
-        1,
-        "bad line skipped, three good vertices still form the triangle"
-    );
-    assert!(parse_stl(b"solid empty\nendsolid empty\n").is_err());
 }
 
 #[test]

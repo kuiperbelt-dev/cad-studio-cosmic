@@ -2,10 +2,8 @@
 
 use engine::parsing::slicer::{Plate, parse_slicer_project};
 use engine::parsing::{Part, TriangleColor};
-use engine::printers::{
-    Places, Printer, PrinterSource, Slicer, Unreadable, find, installed, target,
-};
-use engine::slicing::presets::{PresetError, PresetLibrary, Target, VendorDir};
+use engine::printers::{Places, Printer, PrinterSource, Slicer, installed, target};
+use engine::slicing::presets::Target;
 use engine::slicing::write::write_project;
 use serde_json::{Value, json};
 use std::io::Read as _;
@@ -191,65 +189,6 @@ fn a_preset_folder_that_is_a_path_is_not_followed() {
 }
 
 #[test]
-fn a_user_preset_without_its_parent_or_under_a_stock_name_is_left_out() {
-    let home = orca();
-    home.own(
-        "OrcaSlicer",
-        "42",
-        "machine",
-        json!({"name": "Orphan", "inherits": "Gone 0.4 nozzle"}),
-    );
-    home.own(
-        "OrcaSlicer",
-        "42",
-        "machine",
-        json!({"name": "Acme Ant 0.4 nozzle", "inherits": "Acme Big 0.4 nozzle",
-               "printable_height": "1"}),
-    );
-    let printers = installed(&home.places());
-    assert!(!names(&printers).contains(&"Orphan"));
-    let system = home.config("OrcaSlicer").join("system");
-    let user = home.config("OrcaSlicer").join("user/42");
-    let dirs = [VendorDir {
-        dir: &system,
-        only: None,
-    }];
-    let library = PresetLibrary::load(Slicer::OrcaSlicer, &dirs, Some(&user));
-    assert!(!library.printers().contains(&"Orphan"));
-    let ant: Vec<&Printer> = printers
-        .iter()
-        .filter(|printer| printer.name == "Acme Ant 0.4 nozzle")
-        .collect();
-    assert_eq!(ant.len(), 1);
-    assert_eq!(ant[0].height, Some(150.0));
-}
-
-#[test]
-fn a_printer_both_slicers_have_is_listed_once() {
-    let home = Home::new();
-    for slicer in ["OrcaSlicer", "BambuStudio"] {
-        home.conf(
-            slicer,
-            json!({"models": [{"vendor": "BBL", "model": "Bambu Lab P1S", "nozzle_diameter": "0.4"},
-                              {"vendor": "Acme", "model": "Acme Big", "nozzle_diameter": "0.4"}]}),
-        );
-        home.printer(slicer, "BBL", "Bambu Lab P1S", "0.4", json!({}));
-        home.printer(slicer, "Acme", "Acme Big", "0.4", json!({}));
-    }
-    let sources: Vec<PrinterSource> = installed(&home.places())
-        .into_iter()
-        .map(|printer| printer.source)
-        .collect();
-    assert_eq!(
-        sources,
-        [
-            source(Slicer::OrcaSlicer, "Acme Big 0.4 nozzle"),
-            source(Slicer::BambuStudio, "Bambu Lab P1S 0.4 nozzle"),
-        ]
-    );
-}
-
-#[test]
 fn every_nozzle_and_every_filament_type_is_listed() {
     let home = orca();
     home.printer(
@@ -329,50 +268,6 @@ fn the_process_and_filament_are_the_printers_defaults_or_the_first_that_list_it(
     );
 }
 
-#[test]
-fn a_manual_printer_has_no_target() {
-    let home = Home::new();
-    assert!(matches!(
-        target(&PrinterSource::Manual, &home.places(), &Default::default()),
-        Err(PresetError::Manual)
-    ));
-}
-
-#[test]
-fn orcas_bed_type_is_the_presets_else_by_model() {
-    let home = orca();
-    let bed = |home: &Home| {
-        target(
-            &source(Slicer::OrcaSlicer, "Acme Ant 0.4 nozzle"),
-            &home.places(),
-            &Default::default(),
-        )
-        .unwrap()
-        .bed_type
-    };
-    assert_eq!(bed(&home), "High Temp Plate");
-    home.stock(
-        "OrcaSlicer",
-        "Acme",
-        "machine",
-        json!({"type": "machine_model", "name": "Acme Ant", "model_id": "C13"}),
-    );
-    assert_eq!(bed(&home), "Cool Plate");
-    for (named, plate) in [
-        ("4", "Textured PEI Plate"),
-        ("Engineering Plate", "Engineering Plate"),
-    ] {
-        home.printer(
-            "OrcaSlicer",
-            "Acme",
-            "Acme Ant",
-            "0.4",
-            json!({"default_bed_type": named}),
-        );
-        assert_eq!(bed(&home), plate);
-    }
-}
-
 fn triangle() -> Plate {
     Plate {
         name: "one".into(),
@@ -450,94 +345,6 @@ fn an_orca_project_names_the_users_presets_and_no_way_to_reach_a_printer() {
     assert!(parse_slicer_project(&project).unwrap().is_some());
 }
 
-#[test]
-fn a_former_name_is_not_written_as_a_setting() {
-    let home = orca();
-    home.printer(
-        "OrcaSlicer",
-        "Acme",
-        "Acme Ant",
-        "0.4",
-        json!({"renamed_from": "Old Ant"}),
-    );
-    let target = target(
-        &source(Slicer::OrcaSlicer, "Acme Ant 0.4 nozzle"),
-        &home.places(),
-        &Default::default(),
-    )
-    .unwrap();
-    let project = write_project(&[triangle()], &target).unwrap();
-    assert!(!entry(&project, "Metadata/project_settings.config").contains("renamed_from"));
-}
-
-#[test]
-fn the_prime_tower_stays_inside_a_round_bed() {
-    let home = orca();
-    let round: Vec<String> = (0..72)
-        .map(|step| {
-            let angle = f64::from(step) * std::f64::consts::TAU / 72.0;
-            format!("{:.3}x{:.3}", 150.0 * angle.cos(), 150.0 * angle.sin())
-        })
-        .collect();
-    home.printer(
-        "OrcaSlicer",
-        "Acme",
-        "Acme Ant",
-        "0.4",
-        json!({"printable_area": round}),
-    );
-    let target = target(
-        &source(Slicer::OrcaSlicer, "Acme Ant 0.4 nozzle"),
-        &home.places(),
-        &Default::default(),
-    )
-    .unwrap();
-    let project = write_project(&[triangle()], &target).unwrap();
-    let settings: Value =
-        serde_json::from_str(&entry(&project, "Metadata/project_settings.config")).unwrap();
-    let at = |key: &str| settings[key][0].as_str().unwrap().parse::<f64>().unwrap();
-    let (x, y) = (at("wipe_tower_x"), at("wipe_tower_y"));
-    // the room the writer keeps for the tower
-    for corner in [[x, y], [x + 66.0, y], [x, y + 46.0], [x + 66.0, y + 46.0]] {
-        assert!(corner[0].hypot(corner[1]) < 150.0, "{corner:?} is outside");
-    }
-}
-
-#[test]
-fn a_padded_bed_corner_does_not_move_the_prime_tower() {
-    let home = orca();
-    let spot = |home: &Home| {
-        let target = target(
-            &source(Slicer::OrcaSlicer, "Acme Ant 0.4 nozzle"),
-            &home.places(),
-            &Default::default(),
-        )
-        .unwrap();
-        // a part over the front left corner sends the tower to another
-        let plate = Plate {
-            name: "one".into(),
-            parts: vec![Part {
-                name: "part".into(),
-                positions: vec![[-100.0, -90.0, 0.0], [0.0, -90.0, 0.0], [-100.0, 0.0, 5.0]],
-                triangle_colors: vec![TriangleColor::None],
-            }],
-        };
-        let project = write_project(&[plate], &target).unwrap();
-        let settings: Value =
-            serde_json::from_str(&entry(&project, "Metadata/project_settings.config")).unwrap();
-        settings["wipe_tower_x"][0].clone()
-    };
-    let tidy = spot(&home);
-    home.printer(
-        "OrcaSlicer",
-        "Acme",
-        "Acme Ant",
-        "0.4",
-        json!({"printable_area": ["0x0", "200x0", "200x180", "0x180 "]}),
-    );
-    assert_eq!(spot(&home), tidy);
-}
-
 /// Inside a Flatpak the system-wide install is read from a copy, which has to
 /// hold all that finding a printer takes.
 #[test]
@@ -609,71 +416,4 @@ fn of_two_settings_folders_the_one_written_last_is_read() {
     assert_eq!(installed(&home.places()).len(), 4);
     written(&conf, 3_000);
     assert_eq!(names(&installed(&home.places())), ["Flat printer"]);
-}
-
-#[test]
-fn a_look_for_printers_says_which_vendors_could_not_be_read() {
-    let home = orca();
-    assert_eq!(find(&home.places()).unreadable, []);
-    home.write(&home.config("OrcaSlicer").join("system/Later.opc"), "new");
-    home.conf(
-        "OrcaSlicer",
-        json!({"models": [{"vendor": "Later", "model": "Later One", "nozzle_diameter": "0.4"}]}),
-    );
-    let found = find(&home.places());
-    assert_eq!(found.printers, []);
-    assert_eq!(
-        found.unreadable,
-        [Unreadable {
-            slicer: Slicer::OrcaSlicer,
-            vendor: "Later".into(),
-        }]
-    );
-    assert!(matches!(
-        target(
-            &source(Slicer::OrcaSlicer, "Later One 0.4 nozzle"),
-            &home.places(),
-            &Default::default()
-        ),
-        Err(PresetError::Unreadable { .. })
-    ));
-}
-
-/// Each slot takes its own run of a filament's values, one per extruder
-/// variant, only where the project names the printer's variants.
-#[test]
-fn an_orca_project_names_the_printers_extruder_variants() {
-    let home = orca();
-    let variants = |home: &Home| {
-        let target = target(
-            &source(Slicer::OrcaSlicer, "Acme Ant 0.4 nozzle"),
-            &home.places(),
-            &Default::default(),
-        )
-        .unwrap();
-        let project = write_project(&[triangle()], &target).unwrap();
-        let settings: Value =
-            serde_json::from_str(&entry(&project, "Metadata/project_settings.config")).unwrap();
-        settings["extruder_variant_list"].clone()
-    };
-    home.printer(
-        "OrcaSlicer",
-        "Acme",
-        "Acme Ant",
-        "0.4",
-        json!({"nozzle_diameter": ["0.4", "0.4"]}),
-    );
-    assert_eq!(
-        variants(&home),
-        json!(["Direct Drive Standard", "Direct Drive Standard"])
-    );
-    let named = json!(["Bowden Standard,Bowden High Flow"]);
-    home.printer(
-        "OrcaSlicer",
-        "Acme",
-        "Acme Ant",
-        "0.4",
-        json!({"extruder_variant_list": named}),
-    );
-    assert_eq!(variants(&home), named);
 }

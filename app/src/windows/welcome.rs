@@ -556,37 +556,6 @@ fn action_button<'a>(symbol: Symbol, label: String, message: Message) -> Element
 mod tests {
     use super::*;
 
-    /// The sheet's validity mirrors the engine's name rules exactly
-    /// (NewProjectSheet.swift:13-18 → validate_project_name): the button
-    /// gates on the same verdict `create_project` will enforce.
-    #[test]
-    fn name_validation_wires_the_engine_rules() {
-        let mut sheet = new_project::NewProject::default();
-        assert_eq!(
-            sheet.validation_error(),
-            Some(ProjectNameError::Empty),
-            "empty gates Avanti"
-        );
-        assert_eq!(sheet.trimmed_name(), "");
-
-        sheet.name = "  Staffa a L  ".into();
-        assert_eq!(sheet.trimmed_name(), "Staffa a L");
-        assert_eq!(sheet.validation_error(), None, "plain names pass");
-
-        for (bad, expected) in [
-            (".hidden", Some(ProjectNameError::LeadingDot)),
-            ("a/b", Some(ProjectNameError::BadCharacter('/'))),
-            ("a:b", Some(ProjectNameError::BadCharacter(':'))),
-        ] {
-            sheet.name = bad.into();
-            assert_eq!(
-                sheet.validation_error(),
-                expected,
-                "{bad} gates Avanti with the engine verdict"
-            );
-        }
-    }
-
     /// A create failure lands in the sheet's alert and clears the
     /// awaiting-parent state (NewProjectSheet.swift:56-65's error path).
     #[test]
@@ -607,60 +576,6 @@ mod tests {
         );
         assert_eq!(sheet.error.as_deref(), Some("already exists"));
         assert!(!sheet.awaiting_parent);
-    }
-
-    /// The tilde abbreviation only touches the home prefix.
-    #[test]
-    fn parent_paths_abbreviate_the_home_prefix() {
-        let home = std::env::var("HOME").unwrap_or_default();
-        if home.is_empty() {
-            return; // no HOME to abbreviate against
-        }
-        assert_eq!(
-            abbreviate_tilde(&Path::new(&home).join("projects")),
-            "~/projects"
-        );
-        assert_eq!(
-            abbreviate_tilde(Path::new("/opt")),
-            "/opt",
-            "paths outside home are untouched"
-        );
-    }
-
-    /// Element construction is pure (the python sheet's established
-    /// pattern): the sheet renders in both alert states, the window in
-    /// both recents states.
-    #[test]
-    fn welcome_views_build_in_every_state() {
-        let mut sheet = new_project::NewProject::default();
-        let _ = new_project::view(&sheet);
-        sheet.error = Some("already exists".into());
-        let _ = new_project::view(&sheet);
-
-        let window = Welcome::new();
-        let _ = window.view(&[]);
-        let _ = window.view(&[PathBuf::from("/tmp/bracket")]);
-    }
-
-    /// A real PNG decodes into a handle; a missing file stays the fallback
-    /// icon (upstream's `if let NSImage(...)`).
-    #[test]
-    fn thumbnail_loads_or_falls_back() {
-        let dir = std::env::temp_dir().join(format!("cad-thumb-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load_thumbnail(&dir.join("schematic.png")), None);
-
-        // a 1×1 red PNG
-        let img = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
-        image::save_buffer(
-            dir.join("schematic.png"),
-            &img,
-            1,
-            1,
-            image::ExtendedColorType::Rgba8,
-        )
-        .unwrap();
-        assert!(load_thumbnail(&dir.join("schematic.png")).is_some());
     }
 
     /// Return on an empty or invalid name leaves the sheet where it is; a

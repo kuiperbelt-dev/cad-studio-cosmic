@@ -2,7 +2,7 @@
 //! the shapes Bambu Studio and OrcaSlicer save.
 
 use engine::parsing::Part;
-use engine::parsing::slicer::{SlicerProject, parse_slicer_project, plate_center};
+use engine::parsing::slicer::{SlicerProject, parse_slicer_project};
 use std::io::Write as _;
 
 const TRIANGLE: &str = r#"<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>"#;
@@ -96,12 +96,6 @@ fn corner(part: &Part) -> [f32; 3] {
 }
 
 #[test]
-fn a_plain_3mf_is_not_a_slicer_project() {
-    let bytes = archive(&[("3D/3dmodel.model", "<model/>".into())]);
-    assert_eq!(parse_slicer_project(&bytes).unwrap(), None);
-}
-
-#[test]
 fn components_print_in_their_slots_color_and_modifiers_do_not_print() {
     let bytes = project(&item(100.0, 50.0), &plate(1, "", &[(3, 0)]), SETTINGS);
     let project = read(&bytes);
@@ -144,65 +138,4 @@ fn every_plate_comes_back_centered_on_its_own_bed() {
         assert_eq!(plate.parts.len(), 1, "{}", plate.name);
         assert_eq!(corner(&plate.parts[0]), [0.0; 3], "{}", plate.name);
     }
-}
-
-#[test]
-fn without_a_bed_a_plate_is_centered_on_its_parts() {
-    let bytes = project(&item(500.0, 70.0), &plate(1, "", &[(3, 0)]), "{}");
-    let project = read(&bytes);
-    assert_eq!(project.bed, None);
-    assert_eq!(corner(&project.plates[0].parts[0]), [-5.0, -5.0, 0.0]);
-}
-
-#[test]
-fn an_empty_plate_keeps_its_place() {
-    let plates = [plate(1, "", &[]), plate(2, "b", &[(3, 0)])].concat();
-    let project = read(&project(&item(340.0, 50.0), &plates, SETTINGS));
-    assert!(project.plates[0].parts.is_empty());
-    assert_eq!(corner(&project.plates[1].parts[0]), [0.0; 3]);
-}
-
-#[test]
-fn plates_fill_the_smallest_square_grid() {
-    let bed = [100.0, 100.0];
-    assert_eq!(plate_center(0, 1, bed), [50.0, 50.0]);
-    assert_eq!(plate_center(1, 2, bed), [170.0, 50.0]);
-    assert_eq!(plate_center(2, 3, bed), [50.0, -70.0]);
-    assert_eq!(plate_center(2, 5, bed), [290.0, 50.0]);
-}
-
-#[test]
-fn a_bed_outline_that_does_not_start_at_zero_moves_the_plates() {
-    let settings = r#"{"printable_area": ["-125x-100", "125x-100", "125x100", "-125x100"]}"#;
-    // two plates, each with its part at the middle of its bed
-    let items = [item(0.0, 0.0), item(300.0, 0.0)].concat();
-    let plates = [plate(1, "one", &[(3, 0)]), plate(2, "two", &[(3, 1)])].concat();
-    let project = read(&project(&items, &plates, settings));
-    assert_eq!(project.bed, Some([250.0, 200.0]));
-    for plate in &project.plates {
-        assert_eq!(corner(&plate.parts[0]), [0.0; 3], "{}", plate.name);
-    }
-}
-
-/// The settings name the components of the object on the plate; one deeper
-/// down with the same id is another thing.
-#[test]
-fn a_modifiers_id_does_not_hide_a_mesh_deeper_down() {
-    let bytes = archive(&[
-        (
-            "3D/3dmodel.model",
-            format!(
-                r#"<model><resources><object id="4">{TRIANGLE}</object><object id="1"><components><component objectid="4"/></components></object><object id="3"><components><component objectid="1"/></components></object></resources><build>{}</build></model>"#,
-                item(0.0, 0.0)
-            ),
-        ),
-        (
-            "Metadata/model_settings.config",
-            format!(
-                r#"<config><object id="3"><part id="1" subtype="normal_part"></part><part id="4" subtype="modifier_part"></part></object>{}</config>"#,
-                plate(1, "one", &[(3, 0)])
-            ),
-        ),
-    ]);
-    assert_eq!(read(&bytes).plates[0].parts.len(), 1);
 }

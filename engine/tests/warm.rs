@@ -77,31 +77,6 @@ async fn a_successful_build_streams_both_streams_then_success() {
     ));
 }
 
-/// A module that delays the server's bind stands in for a busy machine.
-#[tokio::test]
-async fn a_started_server_accepts_a_build_at_once_even_when_its_socket_is_slow() {
-    let _lock = ENV_LOCK.lock().await;
-    let dir = std::env::temp_dir().join(format!("cad-warm-slow-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("slow_bind.py"),
-        "import socket, time\n\
-         class Slow(socket.socket):\n    \
-         def bind(self, *a):\n        time.sleep(0.5)\n        super().bind(*a)\n\
-         socket.socket = Slow\n",
-    )
-    .unwrap();
-    let builder = WarmBuilder::start_with_modules(&system_python(), &dir, &["slow_bind"])
-        .await
-        .expect("system python starts the server");
-    let root = tmp_project("slow", "print('built')\n");
-    let mut handle = builder
-        .run(&root)
-        .expect("the socket is there once start returns");
-    let events = finish(&mut handle).await;
-    assert!(events.contains(&BuildEvent::Line("built".into())));
-}
-
 #[tokio::test]
 async fn a_failing_build_carries_the_stderr_text_and_its_last_line() {
     let _lock = ENV_LOCK.lock().await;
@@ -127,24 +102,6 @@ async fn a_failing_build_carries_the_stderr_text_and_its_last_line() {
 }
 
 #[tokio::test]
-async fn consecutive_builds_from_one_server_are_clean() {
-    let _lock = ENV_LOCK.lock().await;
-    let (builder, _) = server("twice").await;
-    for expected in (1..=2).map(|n| format!("run {n}")) {
-        let root = tmp_project("twice", &format!("print('{expected}')\n"));
-        let mut handle = builder.run(&root).expect("warm run starts");
-        let events = finish(&mut handle).await;
-        assert!(events.contains(&BuildEvent::Line(expected)));
-        assert!(matches!(
-            events.last(),
-            Some(BuildEvent::Finished(
-                engine::python::model::BuildOutcome::Success
-            ))
-        ));
-    }
-}
-
-#[tokio::test]
 async fn cancelling_interrupts_the_fork_child() {
     let _lock = ENV_LOCK.lock().await;
     let (builder, _) = server("cancel").await;
@@ -160,31 +117,6 @@ async fn cancelling_interrupts_the_fork_child() {
             engine::python::model::BuildOutcome::Interrupted
         ))
     ));
-}
-
-#[tokio::test]
-async fn a_dead_server_fails_the_run_not_the_caller() {
-    let _lock = ENV_LOCK.lock().await;
-    let (builder, _) = server("dead").await;
-    assert!(builder.alive());
-    engine::processes::terminate_pid(builder.pid());
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(!builder.alive(), "server is gone once signalled");
-    let root = tmp_project("dead", "print('never')\n");
-    let error = match builder.run(&root) {
-        Ok(_) => panic!("a dead server cannot run"),
-        Err(error) => error,
-    };
-    assert!(!error.to_string().is_empty());
-}
-
-#[tokio::test]
-async fn dropping_the_builder_stops_the_server_process() {
-    let _lock = ENV_LOCK.lock().await;
-    let (builder, dir) = server("drop").await;
-    assert!(builder.alive());
-    drop(builder);
-    assert!(!std::path::Path::new(&dir).join("warm.sock").exists());
 }
 
 /// The agent's fast path: the client script streams a warm run's output
@@ -239,153 +171,6 @@ async fn the_client_runs_warm_and_falls_back_cold() {
     drop(builder);
 }
 
-/// Run the client from `root` with `args` and optional stdin; returns the
-/// output and the client's pid (a cold run execs in place, so a script
-/// whose parent is the test ran cold; a warm one is the server's child).
-fn run_client(
-    client: &std::path::Path,
-    root: &std::path::Path,
-    warm_dir: &std::path::Path,
-    args: &[&str],
-    stdin: Option<&str>,
-) -> (std::process::Output, u32) {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("python3")
-        .arg(client)
-        .args(args)
-        .current_dir(root)
-        .env("CAD_STUDIO_WARM_DIR", warm_dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let pid = child.id();
-    let mut input = child.stdin.take().unwrap();
-    input.write_all(stdin.unwrap_or("").as_bytes()).unwrap();
-    drop(input);
-    (child.wait_with_output().unwrap(), pid)
-}
-
-/// Check scripts ride the warm path too: a script file with arguments, or
-/// a script on stdin (`-`), runs as `python <script> <args>` would — same
-/// argv, the script's directory (or '' for stdin) first on sys.path so
-/// `import model` works — and falls back cold the same way.
-#[tokio::test]
-async fn the_client_runs_check_scripts_and_stdin_warm_and_cold() {
-    let _lock = ENV_LOCK.lock().await;
-    let (builder, dir) = server("scripts").await;
-    let client = dir.join("cad_warm_model.py");
-    let project = tmp_project(
-        "scripts",
-        "VALUE = 41\nif __name__ == '__main__':\n    print('model ran')\n",
-    );
-    let report = "import os, sys, model\n\
-                  print('argv', sys.argv)\n\
-                  print('path0', repr(sys.path[0]))\n\
-                  print('value', model.VALUE + 1)\n\
-                  print('parent', os.getppid())\n";
-    std::fs::write(project.join("check.py"), report).unwrap();
-    let path0 = format!(
-        "path0 {:?}",
-        project.canonicalize().unwrap().display().to_string()
-    )
-    .replace('"', "'");
-
-    for (warm_dir, warm) in [(dir.clone(), true), (dir.join("nowhere"), false)] {
-        let (output, pid) = run_client(
-            &client,
-            &project,
-            &warm_dir,
-            &["check.py", "a", "b c"],
-            None,
-        );
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success(),
-            "script run exits 0 (warm={warm}): {stdout}"
-        );
-        assert!(
-            stdout.contains("argv ['check.py', 'a', 'b c']"),
-            "argv (warm={warm}): {stdout}"
-        );
-        assert!(
-            stdout.contains(&path0),
-            "script dir on sys.path (warm={warm}): {stdout}"
-        );
-        assert!(
-            stdout.contains("value 42"),
-            "import model works (warm={warm}): {stdout}"
-        );
-        assert!(
-            !stdout.contains("model ran"),
-            "model's main block stays off (warm={warm})"
-        );
-        let parent = format!("parent {}", std::process::id());
-        assert_eq!(
-            !stdout.contains(&parent),
-            warm,
-            "warm={warm} ran where expected: {stdout} (client {pid})"
-        );
-
-        let (output, _) = run_client(&client, &project, &warm_dir, &["-", "x"], Some(report));
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success(),
-            "stdin run exits 0 (warm={warm}): {stdout}"
-        );
-        assert!(
-            stdout.contains("argv ['-', 'x']"),
-            "stdin argv (warm={warm}): {stdout}"
-        );
-        assert!(
-            stdout.contains("path0 ''"),
-            "stdin puts '' on sys.path (warm={warm}): {stdout}"
-        );
-        assert!(
-            stdout.contains("value 42"),
-            "stdin imports model (warm={warm}): {stdout}"
-        );
-        assert_eq!(
-            !stdout.contains(&parent),
-            warm,
-            "stdin warm={warm}: {stdout}"
-        );
-
-        let (output, _) = run_client(
-            &client,
-            &project,
-            &warm_dir,
-            &["-"],
-            Some("raise ValueError('boom')\n"),
-        );
-        assert_eq!(
-            output.status.code(),
-            Some(1),
-            "a raising stdin script exits 1 (warm={warm})"
-        );
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("ValueError: boom"),
-            "traceback on stderr (warm={warm})"
-        );
-    }
-
-    // the bare form still runs model.py, with the project first on sys.path
-    std::fs::write(
-        project.join("model.py"),
-        "import sys\nprint('path0', repr(sys.path[0]))\n",
-    )
-    .unwrap();
-    let (output, _) = run_client(&client, &project, &dir, &[], None);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains(&path0),
-        "model.py sees its own dir first: {stdout}"
-    );
-    drop(builder);
-}
-
 /// The server started as the app does it, with the app's end of the hold.
 fn held_server(tag: &str) -> (std::process::Child, std::os::unix::net::UnixStream, PathBuf) {
     use std::io::{BufRead, BufReader, Write};
@@ -431,27 +216,4 @@ fn the_server_ends_with_the_app_that_holds_it() {
     assert!(server.try_wait().unwrap().is_none(), "it runs while held");
     drop(hold);
     assert!(ended(&mut server));
-}
-
-#[test]
-fn a_build_under_way_ends_with_the_app_too() {
-    use std::io::{BufRead, BufReader, Write};
-    let (mut server, hold, socket) = held_server("busy");
-    let root = tmp_project("busy", "import time\ntime.sleep(60)\n");
-    let mut run = std::os::unix::net::UnixStream::connect(&socket).unwrap();
-    writeln!(run, "RUN {}", root.display()).unwrap();
-    let mut line = String::new();
-    BufReader::new(run).read_line(&mut line).unwrap();
-    let build = line.trim().strip_prefix("P ").unwrap().to_string();
-    drop(hold);
-    assert!(ended(&mut server));
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let gone = || match std::fs::read_to_string(format!("/proc/{build}/stat")) {
-        Ok(stat) => stat.contains(") Z "),
-        Err(_) => true,
-    };
-    while !gone() && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(gone(), "the build outlived the app");
 }

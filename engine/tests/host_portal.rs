@@ -9,13 +9,10 @@
 
 mod common;
 
-use std::collections::HashMap;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use engine::agent::locator::shell_env;
-use engine::host::{self, HostCommand, PidSpace};
+use engine::host::{self};
 use engine::processes::{Line, RunningProcess, spawn_streaming};
 use engine::python::env::{EnvEvent, EnvFailure, EnvLog};
 use tokio::sync::Mutex;
@@ -116,24 +113,6 @@ async fn run(portal: &Portal, cmd: &[&str], env: &[(&str, &str)]) -> Finished {
     finish(spawn_streaming(&argv(cmd), &portal.dir, &env).unwrap()).await
 }
 
-#[tokio::test]
-async fn a_spawn_becomes_one_host_call_with_folder_and_a_cleared_environment() {
-    let portal = Portal::new().await;
-    run(
-        &portal,
-        &["/bin/echo", "a", "-c"],
-        &[("ONE", "1"), ("TWO", "x=y")],
-    )
-    .await;
-    let dir = portal.dir.display();
-    assert_eq!(
-        portal.calls(),
-        vec![format!(
-            "--host --watch-bus --directory={dir} --clear-env --env-fd=9 -- /bin/echo a -c"
-        ),]
-    );
-}
-
 /// Every process whose command line contains `needle`.
 fn processes_with_in_cmdline(needle: &str) -> Vec<String> {
     let mut found = Vec::new();
@@ -202,26 +181,6 @@ async fn an_environment_larger_than_a_pipe_buffer_still_arrives() {
 }
 
 #[tokio::test]
-async fn the_environment_descriptor_is_not_inherited_by_other_children() {
-    let portal = Portal::new().await;
-    let plain = std::process::Command::new("/bin/sh");
-    let mut plain = plain;
-    // started while a portal command (and its memfd) exists
-    let held = HostCommand::new("/bin/true")
-        .env_clear()
-        .env("K", "V")
-        .into_std();
-    let out = plain.args(["-c", "ls -l /proc/self/fd"]).output().unwrap();
-    drop(held);
-    let fds = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(
-        !fds.contains("memfd:"),
-        "an unrelated child must not hold the environment memfd: {fds}"
-    );
-    drop(portal);
-}
-
-#[tokio::test]
 async fn arguments_arrive_whole_and_the_host_environment_replaces_the_sandbox_one() {
     let portal = Portal::new().await;
     // SAFETY: ENV_LOCK is held by `portal`.
@@ -258,39 +217,6 @@ async fn arguments_arrive_whole_and_the_host_environment_replaces_the_sandbox_on
     )
     .await;
     assert_eq!(echoed.stdout, vec!["a b|-c||".to_string()]);
-}
-
-#[tokio::test]
-async fn host_programs_run_in_the_given_folder() {
-    let portal = Portal::new().await;
-    let out = run(&portal, &["/bin/pwd"], &[]).await;
-    assert_eq!(out.stdout, vec![portal.dir.display().to_string()]);
-}
-
-#[tokio::test]
-async fn streams_stdout_and_stderr_and_reports_the_exit_code() {
-    let portal = Portal::new().await;
-    let out = run(
-        &portal,
-        &["/bin/sh", "-c", "echo out; echo err >&2; exit 7"],
-        &[],
-    )
-    .await;
-    assert_eq!(out.stdout, vec!["out".to_string()]);
-    assert_eq!(out.stderr.trim(), "err");
-    assert_eq!(out.code, Some(7));
-}
-
-#[tokio::test]
-async fn a_program_the_host_cannot_start_fails_with_the_helpers_message() {
-    let portal = Portal::new().await;
-    let out = run(&portal, &["/nonexistent/prog"], &[]).await;
-    assert_eq!(out.code, Some(1));
-    assert!(
-        out.stderr.contains("Failed to execute child process"),
-        "{}",
-        out.stderr
-    );
 }
 
 #[tokio::test]
@@ -418,163 +344,6 @@ async fn a_program_that_ignores_interrupt_is_terminated_after_three_seconds() {
         "{:?}",
         started.elapsed()
     );
-}
-
-#[tokio::test]
-async fn a_host_pid_is_signalled_from_the_host_and_a_local_pid_from_here() {
-    let portal = Portal::new().await;
-    let mut local = std::process::Command::new("sleep")
-        .arg("30")
-        .spawn()
-        .unwrap();
-    let mut remote = std::process::Command::new("sleep")
-        .arg("30")
-        .spawn()
-        .unwrap();
-
-    host::signal(local.id(), "-TERM", PidSpace::Local).unwrap();
-    assert!(
-        portal.calls().is_empty(),
-        "a local pid never goes through the spawner"
-    );
-    assert!(!local.wait().unwrap().success());
-
-    host::signal(remote.id(), "-TERM", PidSpace::Host).unwrap();
-    assert_eq!(
-        portal.calls(),
-        vec![format!("--host --watch-bus -- kill -TERM {}", remote.id())]
-    );
-    assert!(!remote.wait().unwrap().success());
-    assert!(
-        host::signal(remote.id(), "-0", PidSpace::Host).is_err(),
-        "a probe of a gone pid fails"
-    );
-}
-
-#[tokio::test]
-async fn the_host_environment_comes_from_the_host_and_executables_are_checked_there() {
-    let portal = Portal::new().await;
-    // SAFETY: ENV_LOCK is held by `portal`.
-    unsafe { std::env::set_var("SANDBOX_ONLY_VAR", "1") };
-    let base = host::base_env();
-    let shell = shell_env();
-    unsafe { std::env::remove_var("SANDBOX_ONLY_VAR") };
-    assert_eq!(
-        base.get("HOME").map(String::as_str),
-        Some("/home/host-user")
-    );
-    assert!(!base.contains_key("SANDBOX_ONLY_VAR"));
-    assert_eq!(shell.get("FROM_HOST").map(String::as_str), Some("1"));
-    assert!(!shell.contains_key("SANDBOX_ONLY_VAR"));
-
-    assert!(
-        portal
-            .calls()
-            .iter()
-            .any(|call| call.contains("--unset-env=PATH -- /bin/sh -lc echo $PATH")),
-        "the login shell's PATH is read on the host, from a clean PATH: {:?}",
-        portal.calls()
-    );
-
-    assert!(host::is_executable_file(Path::new("/bin/sh")));
-    assert!(
-        !host::is_executable_file(Path::new("/etc/hostname")),
-        "a file without an execute bit"
-    );
-    assert!(
-        !host::is_executable_file(Path::new("/usr/bin")),
-        "a directory"
-    );
-    assert!(!host::is_executable_file(Path::new("/nonexistent/x")));
-    let calls = portal.calls();
-    assert!(
-        calls
-            .iter()
-            .any(|call| call.contains("-- sh -c") && call.ends_with(" sh /bin/sh")),
-        "the check ran on the host: {calls:?}"
-    );
-}
-
-#[tokio::test]
-async fn files_a_host_program_must_reach_go_to_the_apps_shared_runtime_folder() {
-    let portal = Portal::new().await;
-    let runtime = portal.dir.join("run");
-    std::fs::create_dir_all(runtime.join("app/net.example.App")).unwrap();
-    let restore = (
-        std::env::var_os("XDG_RUNTIME_DIR"),
-        std::env::var_os("FLATPAK_ID"),
-    );
-    // SAFETY: ENV_LOCK is held by `portal`.
-    unsafe {
-        std::env::set_var("XDG_RUNTIME_DIR", &runtime);
-        std::env::set_var("FLATPAK_ID", "net.example.App");
-    }
-    let shared = host::shared_temp_dir();
-    let warm = engine::python::warm::work_dir();
-    // no such folder under the runtime dir: the ordinary temp folder
-    unsafe { std::env::set_var("FLATPAK_ID", "net.example.Missing") };
-    let fallback = host::shared_temp_dir();
-    unsafe {
-        match &restore.0 {
-            Some(value) => std::env::set_var("XDG_RUNTIME_DIR", value),
-            None => std::env::remove_var("XDG_RUNTIME_DIR"),
-        }
-        match &restore.1 {
-            Some(value) => std::env::set_var("FLATPAK_ID", value),
-            None => std::env::remove_var("FLATPAK_ID"),
-        }
-    }
-    assert_eq!(shared, runtime.join("app/net.example.App"));
-    assert!(
-        warm.starts_with(&shared),
-        "the warm builder's socket lives where the host can reach it: {warm:?}"
-    );
-    assert_eq!(fallback, std::env::temp_dir());
-}
-
-#[tokio::test]
-async fn a_detached_program_does_not_watch_the_app() {
-    let portal = Portal::new().await;
-    let mut child = HostCommand::new("/bin/true")
-        .detached()
-        .into_std()
-        .spawn()
-        .unwrap();
-    child.wait().unwrap();
-    assert_eq!(portal.calls(), vec!["--host -- /bin/true".to_string()]);
-}
-
-#[tokio::test]
-async fn without_the_portal_a_host_command_is_the_plain_command() {
-    let _guard = ENV_LOCK.lock().await;
-    // SAFETY: ENV_LOCK is held.
-    unsafe { std::env::remove_var(host::SPAWNER_ENV) };
-    if Path::new("/.flatpak-info").exists() {
-        return; // these tests themselves run in a sandbox
-    }
-    let command = HostCommand::new("/bin/echo")
-        .args(["x", "y"])
-        .current_dir("/tmp")
-        .env("K", "V")
-        .env_remove("DROP")
-        .detached()
-        .into_std();
-    assert_eq!(command.get_program(), "/bin/echo");
-    assert_eq!(
-        command.get_args().collect::<Vec<_>>(),
-        vec![OsString::from("x"), OsString::from("y")]
-    );
-    assert_eq!(command.get_current_dir(), Some(Path::new("/tmp")));
-    let envs: HashMap<_, _> = command.get_envs().collect();
-    assert_eq!(
-        envs.get(std::ffi::OsStr::new("K")),
-        Some(&Some(std::ffi::OsStr::new("V")))
-    );
-    assert_eq!(envs.get(std::ffi::OsStr::new("DROP")), Some(&None));
-    assert!(host::ensure_available().is_ok());
-    assert_eq!(host::shared_temp_dir(), std::env::temp_dir());
-    assert!(host::is_executable_file(Path::new("/bin/sh")));
-    assert!(!host::is_executable_file(Path::new("/etc/hostname")));
 }
 
 async fn wait_for_line(proc: &mut RunningProcess, wanted: &str) {

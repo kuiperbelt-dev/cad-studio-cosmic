@@ -206,7 +206,6 @@ dependencies = [
  "image",
  "libcosmic",
  "pulldown-cmark",
- "quick-xml",
  "resvg",
  "rust-embed",
  "serde_json",
@@ -216,7 +215,6 @@ dependencies = [
  "tokio",
  "uuid",
  "viewer",
- "wgpu",
  "zbus",
  "zip",
 ]
@@ -5582,7 +5580,6 @@ dependencies = [
  "glam 0.33.12",
  "iced",
  "image",
- "naga",
  "pollster",
  "resvg",
  "wgpu",

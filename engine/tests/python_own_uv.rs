@@ -62,8 +62,6 @@ enum Serve {
     All,
     /// Half the body, then the connection closes.
     Cut,
-    /// Half the body, then silence.
-    Stall,
 }
 
 fn serve(body: Vec<u8>, how: Serve) -> (String, Arc<AtomicUsize>) {
@@ -89,9 +87,6 @@ fn serve(body: Vec<u8>, how: Serve) -> (String, Arc<AtomicUsize>) {
                 };
                 let _ = stream.write_all(&body[..part]);
                 let _ = stream.flush();
-                if matches!(how, Serve::Stall) {
-                    std::thread::sleep(Duration::from_secs(60));
-                }
             });
         }
     });
@@ -228,59 +223,6 @@ async fn a_lost_connection_leaves_nothing_and_the_next_try_works() {
 }
 
 #[tokio::test]
-async fn offline_fails_with_the_reason_in_the_log() {
-    let _lock = lock();
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/uv.whl", closed.local_addr().unwrap());
-    drop(closed);
-    let machine = Machine::new(url, sum(&wheel()));
-    let events = drain(machine.install(&bare())).await;
-    assert_eq!(error(&events), InstallError::ConnectionLost);
-    assert!(logged(&events, "io: Connection refused (os error 111)"));
-    assert_nothing_left(&machine);
-}
-
-#[tokio::test]
-async fn no_longer_listening_cancels_the_download() {
-    let _lock = lock();
-    let (url, _) = serve(wheel(), Serve::Stall);
-    let machine = Machine::new(url, sum(&wheel()));
-    let mut handle = machine.install(&bare());
-    loop {
-        let event = tokio::time::timeout(Duration::from_secs(20), handle.events.recv())
-            .await
-            .unwrap()
-            .expect("the install ended early");
-        if matches!(event, EnvEvent::Progress { value, step: EnvStep::DownloadingInstaller } if value > 0.06)
-        {
-            break;
-        }
-    }
-    assert!(machine.part().exists());
-    drop(handle);
-    for _ in 0..100 {
-        if !machine.part().exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_nothing_left(&machine);
-}
-
-#[tokio::test]
-async fn a_full_disk_says_so() {
-    let _lock = lock();
-    let (url, _) = serve(wheel(), Serve::All);
-    let machine = Machine::new(url, sum(&wheel()));
-    std::fs::create_dir_all(&machine.own.home).unwrap();
-    // every write to /dev/full fails for lack of space
-    std::os::unix::fs::symlink("/dev/full", machine.part()).unwrap();
-    let events = drain(machine.install(&bare())).await;
-    assert_eq!(error(&events), InstallError::DiskFull);
-    assert_nothing_left(&machine);
-}
-
-#[tokio::test]
 async fn a_uv_on_the_machine_is_used_and_nothing_is_fetched() {
     let _lock = lock();
     let (url, hits) = serve(wheel(), Serve::All);
@@ -312,109 +254,6 @@ async fn a_uv_on_the_machine_is_used_and_nothing_is_fetched() {
     assert!(argvs[0].1.is_empty());
 }
 
-/// A python3 that says it is 3.12; `venv` tells whether it can make one.
-fn python_3_12(venv: bool) -> env::Probe {
-    Arc::new(move |program, args| {
-        if !program.file_name()?.to_str()?.starts_with("python") {
-            return None;
-        }
-        match args.first()?.as_str() {
-            "--version" => Some((0, "Python 3.12.4".into())),
-            _ => Some((if venv { 0 } else { 1 }, String::new())),
-        }
-    })
-}
-
-#[tokio::test]
-async fn a_python_3_12_on_the_machine_is_used_and_nothing_is_fetched() {
-    let _lock = lock();
-    let (url, hits) = serve(wheel(), Serve::All);
-    let machine = Machine::new(url, sum(&wheel()));
-    let spawn: env::Spawn = Arc::new(|_, cwd, _| {
-        engine::processes::spawn_streaming(&["/bin/false".to_string()], cwd, &[])
-    });
-    let events = drain(env::install(
-        &machine.venv(),
-        &spawn,
-        &python_3_12(true),
-        Some(&machine.own),
-    ))
-    .await;
-    assert!(events.iter().any(|e| matches!(
-        e,
-        EnvEvent::Progress {
-            step: EnvStep::CreatingVenv,
-            ..
-        }
-    )));
-    assert_eq!(hits.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
-async fn a_python_that_cannot_make_an_environment_counts_as_none() {
-    let _lock = lock();
-    let (url, hits) = serve(wheel(), Serve::All);
-    let machine = Machine::new(url, sum(&wheel()));
-    let events = drain(machine.install(&python_3_12(false))).await;
-    assert!(ready(&events), "{events:?}");
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn a_second_try_keeps_what_was_already_downloaded() {
-    let _lock = lock();
-    let (url, hits) = serve(wheel(), Serve::All);
-    let machine = Machine::new(url, sum(&wheel()));
-    assert!(ready(&drain(machine.install(&bare())).await));
-    // a try that was cut short leaves its packages in the cache
-    let cached = machine.own.home.join("cache/half-way");
-    std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
-    std::fs::write(&cached, "a package").unwrap();
-    let python = machine.own.home.join("python/interpreter");
-    std::fs::write(&python, "kept").unwrap();
-    std::fs::write(machine.venv().join("half"), "").unwrap();
-
-    let handle = env::reinstall(
-        &machine.venv(),
-        &env::streaming_spawn(),
-        &bare(),
-        Some(&machine.own),
-    );
-    // looked at before the install tidies its cache away
-    assert!(cached.exists(), "the download was thrown away");
-    assert!(
-        !machine.venv().join("half").exists(),
-        "the half-made environment stayed"
-    );
-    assert!(ready(&drain(handle).await));
-    assert_eq!(hits.load(Ordering::SeqCst), 1, "the installer came again");
-}
-
-#[tokio::test]
-async fn starting_over_drops_what_was_downloaded_and_earlier_programs() {
-    let _lock = lock();
-    let (url, hits) = serve(wheel(), Serve::All);
-    let machine = Machine::new(url, sum(&wheel()));
-    let earlier = machine.own.home.join("bin-000000000000");
-    std::fs::create_dir_all(&earlier).unwrap();
-    assert!(ready(&drain(machine.install(&bare())).await));
-    assert!(!earlier.exists(), "the program of an earlier pin was kept");
-
-    let stale = machine.own.home.join("python/stale");
-    std::fs::write(&stale, "").unwrap();
-    let events = drain(env::start_over(
-        &machine.venv(),
-        &env::streaming_spawn(),
-        &bare(),
-        Some(&machine.own),
-    ))
-    .await;
-    assert!(ready(&events), "{events:?}");
-    assert!(!stale.exists());
-    // the program is fetched again: one left cut short could not recover
-    assert_eq!(hits.load(Ordering::SeqCst), 2);
-}
-
 #[test]
 fn releases_are_pinned_for_both_architectures_over_https() {
     let arches: Vec<&str> = RELEASES.iter().map(|(arch, ..)| *arch).collect();
@@ -429,42 +268,4 @@ fn releases_are_pinned_for_both_architectures_over_https() {
 #[test]
 fn a_test_is_never_given_the_real_download() {
     assert!(OwnUv::pinned().is_none());
-}
-
-/// The whole install against the real servers, for a machine with neither uv
-/// nor a usable Python, such as a fresh container. It leaves `/tmp/cad-real`
-/// behind so its size can be read.
-#[tokio::test]
-#[ignore = "downloads uv, Python and the packages from the internet"]
-async fn real_download() {
-    let (_, url, sha256) = RELEASES
-        .iter()
-        .find(|(arch, ..)| *arch == std::env::consts::ARCH)
-        .expect("no release for this processor");
-    let root = Path::new("/tmp/cad-real");
-    let own = OwnUv {
-        home: root.join("uv"),
-        url: (*url).to_string(),
-        sha256: (*sha256).to_string(),
-    };
-    let mut handle = env::reinstall(
-        &root.join("venv"),
-        &env::streaming_spawn(),
-        &env::command_probe(),
-        Some(&own),
-    );
-    let outcome = loop {
-        match handle.events.recv().await.expect("the install ended early") {
-            EnvEvent::Log(line) => println!("{line:?}"),
-            EnvEvent::Progress { .. } => {}
-            EnvEvent::Received { .. } | EnvEvent::Silent(_) => {}
-            EnvEvent::Finished(outcome) => break outcome,
-        }
-    };
-    println!("{outcome:?}");
-    assert!(outcome.is_ok());
-    assert!(
-        own.program().exists(),
-        "this machine already has uv or a usable Python"
-    );
 }

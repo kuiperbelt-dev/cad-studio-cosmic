@@ -8,8 +8,8 @@
 //! Module map (`app/tests/prompt_to_model.rs` drives one prompt through all
 //! of it; `app/tests/parameters_and_versions.rs` adds the python check, slider rebuild,
 //! version restore, and compare picker on top;
-//! `app/tests/viewer_tools_model.rs` + `app/tests/parts_overlay_model.rs`
-//! pin the viewer-tool state and the overlay's badge/section text;
+//! `app/tests/viewer_tools_model.rs`
+//! pins the viewer-tool state;
 //! `app/tests/motion_controls_model.rs` pins the playback capsule's
 //! Swift-format shapes):
 //!

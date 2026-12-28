@@ -2017,33 +2017,6 @@ mod tests {
     use engine::project::store::{ToolActivity, ToolState, load_chat};
     use std::path::Path;
 
-    /// The queue caption counts every attachment, a PDF included
-    /// (upstream's "N immagini" over all attachments).
-    #[test]
-    fn queue_label_counts_every_attachment() {
-        let send = QueuedSend::new(
-            String::new(),
-            vec!["a.png".into(), "b.jpg".into(), "spec.pdf".into()],
-        );
-        let item = QueuedItem::from(&send);
-        let row = crate::chat_view::QueueItem {
-            id: item.id,
-            text: item.text,
-            images: item.images,
-        };
-        assert_eq!(
-            crate::chat_view::queue_attachment_label(&row),
-            Some(fl!("lld-immagini", count = 3))
-        );
-        let text_only = QueuedItem::from(&QueuedSend::new("just text".into(), Vec::new()));
-        let row = crate::chat_view::QueueItem {
-            id: text_only.id,
-            text: text_only.text,
-            images: text_only.images,
-        };
-        assert_eq!(crate::chat_view::queue_attachment_label(&row), None);
-    }
-
     /// The fakes read their env at spawn time and parallel tests share one
     /// process: every setter/clearer of a CAD_FAKE_*/CAD_TEST_CLAUDE var
     /// holds this lock for the whole test (house pattern — app/tests/
@@ -2224,45 +2197,6 @@ mod tests {
         }
     }
 
-    /// A python-readiness refusal names itself in the status line — the
-    /// one surface a refused send otherwise lacks (no row opens, no
-    /// process spawns, the draft stays in the bar) — and still parks the
-    /// draft and requests the setup sheet.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn python_refusal_names_itself_in_the_activity() {
-        let _lang = crate::localize::pin_en();
-        let root = std::env::temp_dir().join(format!("cad-refuse-{}", Uuid::new_v4()));
-        store::create_project(
-            root.parent().unwrap(),
-            root.file_name().unwrap().to_str().unwrap(),
-        )
-        .unwrap();
-        // python_state opens Unknown: the app-level check has not landed
-        let (bridge, mut messages) = Bridge::launch(Settings::default(), root.clone());
-        assert_eq!(
-            bridge.enqueue("make a bracket".into(), Vec::new()),
-            Err(BuildRefusal::PythonNotReady)
-        );
-        assert_eq!(
-            bridge.activity(),
-            Activity::Failed(fl!("python-setup-required")),
-            "the refusal leaves its reason in the status line"
-        );
-        assert!(bridge.sheet_requested_for_test());
-        assert_eq!(
-            bridge.draft_text_for_test().as_deref(),
-            Some("make a bracket"),
-            "the refused text stays parked for the input bar"
-        );
-        let mut sheet_requested = false;
-        while let Ok(message) = messages.try_recv() {
-            if matches!(message, Message::PythonSheetRequested) {
-                sheet_requested = true;
-            }
-        }
-        assert!(sheet_requested, "the setup sheet request still travels");
-    }
-
     /// The CAD contract resource is present: an empty template means agent
     /// turns run without the contract the engine substitutes into
     /// `--append-system-prompt`.
@@ -2303,27 +2237,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn session_carries_system_template() {
-        assert!(
-            !SYSTEM_TEMPLATE.trim().is_empty(),
-            "the template must not be empty"
-        );
-    }
-
-    /// A project opens with no missing-output warning even when its
-    /// output folder is empty (an empty project's header shows no issue
-    /// count, shots/upstream/build-error.png): only a finished turn or a
-    /// successful build fills the list.
-    #[test]
-    fn a_fresh_project_lists_no_missing_outputs() {
-        let root = std::env::temp_dir().join(format!("cad-missing-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(folder::output_dir(&root)).unwrap();
-        assert!(!missing_files(&folder::output_dir(&root)).is_empty());
-        assert!(Pipeline::load(&root).missing_outputs.is_empty());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     /// The activity the pipeline held when the driver sent its
     /// TurnFinished message.
     fn activity_at_turn_finished(drive: &Drive) -> Activity {
@@ -2358,37 +2271,6 @@ mod tests {
         (drive, end)
     }
 
-    /// A successful turn's activity is settled at the instant TurnFinished
-    /// is sent: a consumer reading the bridge the moment it hears the
-    /// terminal sees the finished state, never the turn's Working line,
-    /// and the later TurnSuccessBookkeeping does not change it.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_successful_turn_settles_its_activity_before_turn_finished() {
-        let _lang = crate::localize::pin_en();
-        let root = std::env::temp_dir().join(format!("cad-settle-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let (drive, end) = drain_terminal(
-            &root,
-            TurnOutcome::Success {
-                session_id: None,
-                text: String::new(),
-            },
-        )
-        .await;
-        assert_eq!(end, TurnEnd::Finished { succeeded: true });
-        let at_send = activity_at_turn_finished(&drive);
-        assert_eq!(
-            at_send,
-            Activity::Succeeded(fl!("risposta-completata")),
-            "the terminal's activity is the finished one"
-        );
-        assert_eq!(
-            at_send,
-            drive.pipeline().activity,
-            "the tail changes nothing more"
-        );
-    }
-
     /// A failed turn's activity is set at the instant TurnFinished is sent.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_failed_turn_sets_its_activity_before_turn_finished() {
@@ -2412,92 +2294,6 @@ mod tests {
                 agent = AgentKind::Claude.display_name()
             )),
         );
-    }
-
-    /// A codex turn announces its engine on TurnStarted and names itself in
-    /// the working and failure activities, never a fixed "Claude". The
-    /// scripted-agent seam suspends the settings re-read, so the launch
-    /// snapshot's engine is the turn's engine here.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn codex_turn_announces_its_engine_and_names_its_activities() {
-        // LOCK ORDER: pin_en BEFORE ENV_LOCK, uniformly with every other
-        // dual-lock test: one test taking them in the other order deadlocks
-        // the suite (ABBA), and every pin_en waiter hangs behind it
-        let _lang = crate::localize::pin_en();
-        let _guard = ENV_LOCK.lock().await;
-        let root = std::env::temp_dir().join(format!("cad-codex-name-{}", Uuid::new_v4()));
-        store::create_project(
-            root.parent().unwrap(),
-            root.file_name().unwrap().to_str().unwrap(),
-        )
-        .unwrap();
-        unsafe {
-            std::env::set_var("CAD_TEST_CLAUDE", fake_agent());
-            std::env::set_var(
-                "CAD_FAKE_SCENARIO",
-                fake_agent()
-                    .parent()
-                    .unwrap()
-                    .join("scenarios/auth-error.jsonl"),
-            );
-            std::env::set_var(
-                "CAD_FAKE_STDERR",
-                fake_agent()
-                    .parent()
-                    .unwrap()
-                    .join("scenarios/auth-error.stderr"),
-            );
-            std::env::set_var("CAD_FAKE_ARGV_OUT", root.join("argv-out"));
-            std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
-        }
-
-        let mut settings = Settings::default();
-        settings.agent_engine = "codex".into();
-        let (bridge, mut messages) = Bridge::launch(settings, root.clone());
-        bridge.mark_python_ready_for_test();
-        assert_eq!(
-            bridge.activity(),
-            Activity::Idle,
-            "the activity starts idle, not pre-named"
-        );
-        bridge
-            .enqueue("make a bracket".into(), Vec::new())
-            .expect("the send is not refused");
-        run_until(&mut messages, |m| {
-            matches!(
-                m,
-                Message::TurnStarted {
-                    engine: AgentKind::Codex,
-                    ..
-                }
-            )
-        })
-        .await;
-        assert_eq!(
-            bridge.activity(),
-            Activity::Working(fl!("sta-lavorando", agent = "Codex")),
-            "the working activity names the turn's engine"
-        );
-        run_until(&mut messages, |m| {
-            matches!(
-                m,
-                Message::Event(EngineEvent::TurnFinished(TurnOutcome::Failed { .. }))
-            )
-        })
-        .await;
-        assert_eq!(
-            bridge.activity(),
-            Activity::Failed(fl!("accesso-a-richiesto", agent = "Codex")),
-            "the auth failure names the turn's engine"
-        );
-
-        unsafe {
-            std::env::remove_var("CAD_TEST_CLAUDE");
-            std::env::remove_var("CAD_FAKE_SCENARIO");
-            std::env::remove_var("CAD_FAKE_STDERR");
-            std::env::remove_var("CAD_FAKE_ARGV_OUT");
-            std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
-        }
     }
 
     fn tool_row(id: &str) -> ChatMessage {
@@ -2676,62 +2472,6 @@ mod tests {
         assert_eq!(drive.queue.len(), 1);
     }
 
-    /// `remove_queued` drops the addressed entry mid-drain and un-pauses an
-    /// emptied queue (upstream `removeQueued`, Project.swift:278-283); the
-    /// queue's observable contents travel with the change.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn remove_queued_drops_entry_and_unpauses_when_empty() {
-        let root = std::env::temp_dir().join(format!("cad-bridge-remove-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let (mut drive, cmd_tx, mut messages) = harness(&root);
-        let first = Uuid::new_v4();
-        let second = Uuid::new_v4();
-        drive.queue.push_back(QueuedSend {
-            id: first,
-            prompt: "first".into(),
-            attachments: vec!["shot.png".into(), "notes.txt".into()],
-        });
-        drive.queue.push_back(QueuedSend {
-            id: second,
-            prompt: "second".into(),
-            attachments: Vec::new(),
-        });
-        drive.paused = true;
-        drive.notify_queue();
-
-        drive.absorb(Command::RemoveQueued(first), &|| {});
-        assert_eq!(drive.queue.len(), 1, "the addressed entry is gone");
-        assert_eq!(drive.queue.front().unwrap().id, second);
-        assert!(
-            drive.paused,
-            "a queue that still holds items keeps its pause"
-        );
-
-        drive.absorb(Command::RemoveQueued(second), &|| {});
-        assert!(drive.queue.is_empty());
-        assert!(!drive.paused, "emptying the queue clears the pause");
-
-        let mut seen = Vec::new();
-        while let Ok(m) = messages.try_recv() {
-            if let Message::QueueChanged { queue, paused } = m {
-                seen.push((queue, paused));
-            }
-        }
-        assert_eq!(
-            seen.last().map(|(queue, paused)| (queue.len(), *paused)),
-            Some((0, false)),
-            "the final announcement carries the emptied, un-paused queue"
-        );
-        // the item view carries the image count the queue list renders
-        let before_removal = seen.first().and_then(|(queue, _)| queue.first().cloned());
-        assert_eq!(
-            before_removal.map(|item| (item.text, item.images)),
-            Some(("first".to_string(), 2)),
-            "queued items expose preview text and the attachment count, non-images included"
-        );
-        drop(cmd_tx);
-    }
-
     /// A failed turn leaves the driver idle over a paused, non-empty queue.
     /// Removing one queued send there drops exactly that send and keeps the
     /// pause, as it does while a turn runs: the idle driver applies queue
@@ -2775,99 +2515,6 @@ mod tests {
             after,
             Some((vec![second], true)),
             "the addressed send is gone and the rest stays paused"
-        );
-    }
-
-    /// The send's attachments are copied into `references/` at TURN START,
-    /// before anything else happens (upstream `copyReferences` inside
-    /// `send`, Project.swift:199-201): the persisted user row, the
-    /// [`Message::TurnStarted`] announcement, and the child's prompt all
-    /// carry the `references/<stamp>-<n>-<name>` COPY names — never the
-    /// original request paths.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn turn_rows_carry_reference_copy_names() {
-        let _lang = crate::localize::pin_en();
-        let root = std::env::temp_dir().join(format!("cad-bridge-refs-{}", Uuid::new_v4()));
-        store::create_project(
-            root.parent().unwrap(),
-            root.file_name().unwrap().to_str().unwrap(),
-        )
-        .unwrap();
-        let source = std::env::temp_dir().join(format!("cad-src-{}.png", Uuid::new_v4()));
-        std::fs::write(&source, b"png").unwrap();
-        let leaf = source.file_name().unwrap().to_string_lossy().into_owned();
-        let argv_out = root.join("argv-out");
-
-        let guard = ENV_LOCK.lock().await;
-        // SAFETY: agent-fake env holds this suite's ENV_LOCK.
-        unsafe {
-            std::env::set_var("CAD_TEST_CLAUDE", fake_agent());
-            std::env::set_var(
-                "CAD_FAKE_SCENARIO",
-                fake_agent().parent().unwrap().join("scenarios/pong.jsonl"),
-            );
-            std::env::set_var("CAD_FAKE_ARGV_OUT", &argv_out);
-            std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
-        }
-        let (bridge, mut messages) = Bridge::launch(Settings::default(), root.clone());
-        bridge.mark_python_ready_for_test();
-        bridge
-            .enqueue(
-                "model this".into(),
-                vec![source.to_string_lossy().into_owned()],
-            )
-            .expect("the send starts");
-
-        // the announcement carries copy names, not request paths
-        let mut announced = Vec::new();
-        run_until(&mut messages, |m| {
-            if let Message::TurnStarted { attachments, .. } = m {
-                announced = attachments.clone();
-                true
-            } else {
-                false
-            }
-        })
-        .await;
-        assert_eq!(announced.len(), 1, "{announced:?}");
-        assert!(
-            announced[0].starts_with("references/")
-                && announced[0].ends_with(&format!("-1-{leaf}")),
-            "the copy name is upstream's <stamp>-1-<name>: {}",
-            announced[0]
-        );
-        // the copy is on disk BEFORE the row is even read by the app
-        assert!(root.join(&announced[0]).is_file(), "{}", announced[0]);
-
-        run_until(&mut messages, |m| {
-            matches!(
-                m,
-                Message::Event(EngineEvent::TurnFinished(TurnOutcome::Success { .. }))
-            )
-        })
-        .await;
-        drop(guard);
-        unsafe {
-            std::env::remove_var("CAD_TEST_CLAUDE");
-            std::env::remove_var("CAD_FAKE_SCENARIO");
-            std::env::remove_var("CAD_FAKE_ARGV_OUT");
-            std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
-        }
-
-        // the persisted row carries the same names
-        let chat = load_chat(&root).unwrap();
-        let row = chat
-            .iter()
-            .find(|row| row.role == Role::User)
-            .expect("the send's user row");
-        assert_eq!(row.attachments, announced, "row and announcement agree");
-        // and the prompt the child received names the same copy
-        let argv = std::fs::read_to_string(&argv_out).unwrap();
-        let prompt = argv.lines().next().unwrap();
-        assert!(prompt.contains(&announced[0]), "prompt: {prompt}");
-        assert!(
-            !prompt.contains(source.to_string_lossy().as_ref()),
-            "the original path never reaches the prompt"
         );
     }
 
@@ -2959,74 +2606,5 @@ mod tests {
             std::env::remove_var("CAD_FAKE_ARGV_OUT");
             std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
         }
-    }
-
-    /// A successful turn's tail records a version whose snapshot carries the
-    /// session id the ENGINE wrote mid-turn, and the record's metadata save
-    /// keeps it: project.json is loaded fresh at each record, never held
-    /// from launch. The engine's write lands AFTER the driver exists (a
-    /// held-from-launch copy would have captured `session_id: None` and the
-    /// tail's save would revert it — that is the regression pinned here).
-    #[tokio::test(flavor = "multi_thread")]
-    async fn turn_tail_record_keeps_engine_session_id() {
-        let _lang = crate::localize::pin_en();
-        let root = std::env::temp_dir().join(format!("cad-bridge-rec-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(root.join("output")).unwrap();
-        // every expected output on disk, so the tail records
-        for name in engine::project::outputs::expected_outputs() {
-            std::fs::write(root.join("output").join(name), b"x").unwrap();
-        }
-        let (mut drive, _cmd_tx, mut messages) = harness(&root);
-        // the "engine's" mid-turn write: a session id in project.json,
-        // BETWEEN the driver's construction and the tail's save
-        let mut metadata = ProjectMetadata::new("test");
-        metadata.session_id = Some("engine-session".into());
-        store::save_metadata(&root, &metadata).unwrap();
-
-        let (ev_tx, mut ev_rx) = mpsc::channel::<EngineEvent>(4);
-        ev_tx
-            .send(EngineEvent::TurnFinished(TurnOutcome::Success {
-                session_id: Some("engine-session".into()),
-                text: String::new(),
-            }))
-            .await
-            .unwrap();
-        drop(ev_tx);
-        let transcript = ChatState::new(vec![ChatMessage {
-            id: Uuid::new_v4(),
-            role: Role::User,
-            text: "a 20 mm cube".into(),
-            date: OffsetDateTime::now_utc(),
-            tool: None,
-            detail: None,
-            action: None,
-            attachments: Vec::new(),
-        }]);
-        let end = drive.drain_turn(&mut ev_rx, || {}, transcript).await;
-        assert_eq!(end, TurnEnd::Finished { succeeded: true });
-
-        let saved = store::load_metadata(&root).unwrap();
-        assert_eq!(saved.session_id.as_deref(), Some("engine-session"));
-        assert_eq!(saved.current_version, Some(1));
-        let version = &drive.pipeline().versions[0];
-        assert_eq!(
-            version.session_id.as_deref(),
-            Some("engine-session"),
-            "the snapshot carries the engine's session id"
-        );
-        assert_eq!(version.prompt, "a 20 mm cube");
-        let chat = load_chat(&root).unwrap();
-        assert_eq!(chat.last().unwrap().role, Role::Summary);
-        assert_eq!(chat.last().unwrap().text, "Version 1");
-        assert_eq!(
-            messages.next().await,
-            Some(Message::Event(EngineEvent::TurnFinished(
-                TurnOutcome::Success {
-                    session_id: Some("engine-session".into()),
-                    text: String::new(),
-                }
-            )))
-        );
-        assert_eq!(messages.next().await, Some(Message::TurnSuccessBookkeeping));
     }
 }

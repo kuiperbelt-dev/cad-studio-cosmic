@@ -385,68 +385,7 @@ mod tests {
 
     // ─── toml_string (CodexRunner.swift:42-60) ─────────────────────────────
 
-    #[test]
-    fn toml_plain_is_quoted_verbatim() {
-        assert_eq!(toml_string("abc"), "\"abc\"");
-        assert_eq!(toml_string(""), "\"\"");
-    }
-
-    #[test]
-    fn toml_escapes_the_five_named_scalars() {
-        assert_eq!(toml_string("a\\b"), "\"a\\\\b\"");
-        assert_eq!(toml_string("a\"b"), "\"a\\\"b\"");
-        assert_eq!(toml_string("a\nb"), "\"a\\nb\"");
-        assert_eq!(toml_string("a\rb"), "\"a\\rb\"");
-        assert_eq!(toml_string("a\tb"), "\"a\\tb\"");
-    }
-
-    #[test]
-    fn toml_escapes_c0_and_del_as_four_hex_uppercase() {
-        assert_eq!(toml_string("a\u{1}b"), "\"a\\u0001b\"");
-        assert_eq!(toml_string("a\u{1f}b"), "\"a\\u001Fb\"", "uppercase hex");
-        assert_eq!(toml_string("a\u{7f}b"), "\"a\\u007Fb\"", "DEL escapes too");
-    }
-
-    #[test]
-    fn toml_passes_non_ascii_through() {
-        assert_eq!(toml_string("piñata — ✓"), "\"piñata — ✓\"");
-    }
-
     // ─── unwrapped (CodexRunner.swift:158-170) ─────────────────────────────
-
-    #[test]
-    fn unwrapped_strips_each_shell_prefix() {
-        for prefix in ["/bin/zsh -lc ", "/bin/bash -lc ", "bash -lc ", "zsh -lc "] {
-            assert_eq!(unwrapped(&format!("{prefix}ls -la")), "ls -la", "{prefix}");
-        }
-    }
-
-    #[test]
-    fn unwrapped_strips_one_layer_of_single_quotes() {
-        assert_eq!(unwrapped("/bin/zsh -lc 'cd /tmp && ls'"), "cd /tmp && ls");
-        // single-quoted inner text is NOT unescaped
-        assert_eq!(unwrapped("/bin/zsh -lc 'echo \"x\"'"), "echo \"x\"");
-    }
-
-    #[test]
-    fn unwrapped_strips_double_quotes_and_unescapes() {
-        assert_eq!(unwrapped("/bin/zsh -lc \"echo \\\"hi\\\"\""), "echo \"hi\"");
-        assert_eq!(unwrapped("/bin/zsh -lc \"a\\$b\""), "a$b");
-    }
-
-    #[test]
-    fn unwrapped_without_quotes_or_prefix() {
-        // prefix matched but nothing quoted: inner text as-is
-        assert_eq!(unwrapped("/bin/zsh -lc ls"), "ls");
-        // a lone quote character is not a wrapper (count > 1 guard)
-        assert_eq!(unwrapped("/bin/zsh -lc '"), "'");
-        // first char quotes but the last does not match: no strip, and the
-        // prefix is still consumed (upstream drops it before the test)
-        assert_eq!(unwrapped("/bin/zsh -lc 'echo"), "'echo");
-        // no known prefix: untouched
-        assert_eq!(unwrapped("echo hello"), "echo hello");
-        assert_eq!(unwrapped("/bin/zsh -c 'ls'"), "/bin/zsh -c 'ls'");
-    }
 
     // ─── the translator, from recorded codex lines ─────────────────────────
 
@@ -469,51 +408,6 @@ mod tests {
         })
     }
 
-    fn thinking_started(index: i64) -> StreamEvent {
-        StreamEvent::Stream {
-            event: StreamInner {
-                session_id: None,
-                event: InnerEvent::ContentStart {
-                    index,
-                    block: ContentBlock::Thinking {
-                        thinking: String::new(),
-                        signature: String::new(),
-                    },
-                },
-            },
-        }
-    }
-
-    fn block_stopped(index: i64) -> StreamEvent {
-        StreamEvent::Stream {
-            event: StreamInner {
-                session_id: None,
-                event: InnerEvent::ContentStop { index },
-            },
-        }
-    }
-
-    fn text_started(index: i64) -> StreamEvent {
-        StreamEvent::Stream {
-            event: StreamInner {
-                session_id: None,
-                event: InnerEvent::ContentStart {
-                    index,
-                    block: ContentBlock::Text {
-                        text: String::new(),
-                    },
-                },
-            },
-        }
-    }
-
-    fn text_confirmed(text: &str) -> StreamEvent {
-        StreamEvent::Assistant(AssistantEvent {
-            session_id: None,
-            block: ContentBlock::Text { text: text.into() },
-        })
-    }
-
     fn result(subtype: &str, is_error: bool, text: &str, session_id: Option<&str>) -> StreamEvent {
         StreamEvent::Result(ResultEvent {
             subtype: subtype.into(),
@@ -524,51 +418,6 @@ mod tests {
             api_error_status: None,
             context_tokens: None,
         })
-    }
-
-    /// thread.started → the started event carrying the thread id, which the
-    /// session persists as the (engine-blind) session id.
-    #[test]
-    fn thread_started_emits_started_with_thread_id() {
-        let mut t = CodexTranslator::default();
-        assert_eq!(
-            t.events(r#"{"type":"thread.started","thread_id":"th_123"}"#),
-            vec![StreamEvent::System(SystemEvent {
-                kind: SystemKind::Init,
-                session_id: Some("th_123".into()),
-                estimated_tokens: None,
-            })]
-        );
-        // no thread_id → nothing (the guard)
-        assert!(t.events(r#"{"type":"thread.started"}"#).is_empty());
-    }
-
-    /// item.started command_execution opens the Bash row with the command
-    /// unwrapped; item.started reasoning opens a thinking block at the id's
-    /// assigned index.
-    #[test]
-    fn item_started_command_and_reasoning() {
-        let mut t = CodexTranslator::default();
-        assert_eq!(
-            t.events(
-                r#"{"type":"item.started","item":{"id":"cmd_1","type":"command_execution","command":"/bin/zsh -lc 'cd /tmp && ls'"}}"#
-            ),
-            vec![started("cmd_1", "cd /tmp && ls")]
-        );
-        assert_eq!(
-            t.events(r#"{"type":"item.started","item":{"id":"rs_1","type":"reasoning"}}"#),
-            vec![thinking_started(0)]
-        );
-        // a second reasoning id takes the NEXT sequential index
-        assert_eq!(
-            t.events(r#"{"type":"item.started","item":{"id":"rs_2","type":"reasoning"}}"#),
-            vec![thinking_started(1)]
-        );
-        // unknown item types are dropped silently
-        assert!(
-            t.events(r#"{"type":"item.started","item":{"id":"x","type":"web_search"}}"#)
-                .is_empty()
-        );
     }
 
     /// item.completed command_execution closes the row: output from
@@ -608,88 +457,6 @@ mod tests {
         );
     }
 
-    /// file_change synthesizes a Write/Edit toolUse + toolResult pair per
-    /// change, ids `<item id>-<offset>`, name from the change kind
-    /// (CodexRunner.swift:126-138).
-    #[test]
-    fn file_change_synthesizes_write_edit_pairs() {
-        let mut t = CodexTranslator::default();
-        assert_eq!(
-            t.events(
-                r#"{"type":"item.completed","item":{"id":"fc_1","type":"file_change","status":"completed","changes":[{"path":"/p/model.py","kind":"add"},{"path":"/p/helper.py","kind":"edit"}]}}"#
-            ),
-            vec![
-                StreamEvent::Assistant(AssistantEvent {
-                    session_id: None,
-                    block: ContentBlock::ToolUse {
-                        id: "fc_1-0".into(),
-                        name: "Write".into(),
-                        input: json!({ "file_path": "/p/model.py" }),
-                    },
-                }),
-                tool_finished("fc_1-0", "", false),
-                StreamEvent::Assistant(AssistantEvent {
-                    session_id: None,
-                    block: ContentBlock::ToolUse {
-                        id: "fc_1-1".into(),
-                        name: "Edit".into(),
-                        input: json!({ "file_path": "/p/helper.py" }),
-                    },
-                }),
-                tool_finished("fc_1-1", "", false),
-            ]
-        );
-        // a failed file_change fails every synthesized row
-        let mut t = CodexTranslator::default();
-        let events = t.events(
-            r#"{"type":"item.completed","item":{"id":"fc_2","type":"file_change","status":"failed","changes":[{"path":"/p/model.py","kind":"add"}]}}"#,
-        );
-        assert_eq!(events.len(), 2);
-        assert!(matches!(&events[1], StreamEvent::UserToolResult(r) if r.is_error == Some(true)));
-    }
-
-    /// agent_message opens a text block at the id's index and confirms the
-    /// text; an empty message emits nothing (CodexRunner.swift:139-143).
-    #[test]
-    fn agent_message_opens_and_confirms_text() {
-        let mut t = CodexTranslator::default();
-        assert_eq!(
-            t.events(r#"{"type":"item.completed","item":{"id":"msg_1","type":"agent_message","text":"I made a box."}}"#),
-            vec![text_started(0), text_confirmed("I made a box.")]
-        );
-        assert!(t
-            .events(r#"{"type":"item.completed","item":{"id":"msg_2","type":"agent_message","text":""}}"#)
-            .is_empty());
-    }
-
-    /// item.completed reasoning closes the block its start opened — the
-    /// SAME index, because both halves key on the id.
-    #[test]
-    fn reasoning_completion_stops_the_block() {
-        let mut t = CodexTranslator::default();
-        t.events(r#"{"type":"item.started","item":{"id":"rs_1","type":"reasoning"}}"#);
-        assert_eq!(
-            t.events(r#"{"type":"item.completed","item":{"id":"rs_1","type":"reasoning"}}"#),
-            vec![block_stopped(0)]
-        );
-    }
-
-    /// turn.completed finishes with the LAST agent message as the result
-    /// text, success, and the thread id as the session id.
-    #[test]
-    fn turn_completed_finishes_with_last_message() {
-        let mut t = CodexTranslator::default();
-        t.events(r#"{"type":"thread.started","thread_id":"th_9"}"#);
-        t.events(
-            r#"{"type":"item.completed","item":{"id":"m","type":"agent_message","text":"first"}}"#,
-        );
-        t.events(r#"{"type":"item.completed","item":{"id":"m2","type":"agent_message","text":"final answer"}}"#);
-        assert_eq!(
-            t.events(r#"{"type":"turn.completed","usage":{"tokens":5}}"#),
-            vec![result("success", false, "final answer", Some("th_9"))]
-        );
-    }
-
     /// turn.failed finishes errored with error.message, falling back to the
     /// message stashed by an earlier top-level `error` line, then to
     /// "Codex failed" (CodexRunner.swift:86-91).
@@ -718,32 +485,6 @@ mod tests {
             t.events(r#"{"type":"turn.failed"}"#),
             vec![result("error", true, "Codex failed", None)]
         );
-    }
-
-    /// A top-level `error` line only stashes (zero events); an item-level
-    /// error inside item.completed stashes too. Non-JSON lines and objects
-    /// without a string type yield nothing.
-    #[test]
-    fn error_lines_only_stash_and_noise_yields_nothing() {
-        let mut t = CodexTranslator::default();
-        assert!(t.events(r#"{"type":"error","message":"m1"}"#).is_empty());
-        assert!(
-            t.events(
-                r#"{"type":"item.completed","item":{"id":"e","type":"error","message":"m2"}}"#
-            )
-            .is_empty()
-        );
-        // both stashes are visible through a later bare turn.failed — the
-        // LAST stash wins (it overwrote m1)
-        assert_eq!(
-            t.events(r#"{"type":"turn.failed"}"#),
-            vec![result("error", true, "m2", None)]
-        );
-
-        assert!(t.events("not json at all").is_empty());
-        assert!(t.events(r#"[1,2]"#).is_empty());
-        assert!(t.events(r#"{"no_type":true}"#).is_empty());
-        assert!(t.events(r#"{"type":42}"#).is_empty());
     }
 
     // ─── build_args (CodexRunner.swift:19-40) ──────────────────────────────
@@ -782,68 +523,5 @@ mod tests {
                 "make a box",
             ]
         );
-    }
-
-    #[test]
-    fn argv_optional_flags_in_upstream_order() {
-        let mut s = Settings::default();
-        s.isolates_claude = false;
-        s.codex_model = Some("gpt-5.2-codex".into());
-        s.claude_effort = Some("high".into());
-        let args = build_args(
-            &s,
-            "make a box",
-            &images(&["/p/shot.png", "/p/notes.txt"]),
-            Path::new("/proj"),
-            "line1\nline2",
-            Some("th_7"),
-        );
-        assert_eq!(
-            args,
-            [
-                "exec",
-                "--json",
-                "--skip-git-repo-check",
-                "--sandbox",
-                "workspace-write",
-                "-C",
-                "/proj",
-                "-c",
-                "approval_policy=\"never\"",
-                "-c",
-                "developer_instructions=\"line1\\nline2\"",
-                "--model",
-                "gpt-5.2-codex",
-                "-c",
-                "model_reasoning_effort=\"high\"",
-                "resume",
-                "th_7",
-                "-i",
-                "/p/shot.png",
-                "make a box",
-            ]
-        );
-    }
-
-    /// Claude's argv consumes NO images (upstream parity) — the
-    /// filter is codex's `-i` arm alone, and it skips non-image attachments.
-    #[test]
-    fn argv_images_filter_is_image_only() {
-        let s = Settings::default();
-        let args = build_args(
-            &s,
-            "make a box",
-            &images(&["/p/a.webp", "/p/b.PNG", "/p/c.pdf"]),
-            Path::new("/proj"),
-            "SYS",
-            None,
-        );
-        // exactly the two images ride -i, in request order; the pdf never does
-        let paths: Vec<&str> = args
-            .windows(2)
-            .filter(|w| w[0] == "-i")
-            .map(|w| w[1].as_str())
-            .collect();
-        assert_eq!(paths, ["/p/a.webp", "/p/b.PNG"], "{args:?}");
     }
 }

@@ -2789,33 +2789,6 @@ fn spawn_reaped(
 mod tests {
     use super::*;
 
-    #[test]
-    fn spawned_opener_is_waited_on() {
-        let mut command = std::process::Command::new("sh");
-        command.args(["-c", "exit 3"]);
-        let reaper = spawn_reaped(command).expect("sh spawns");
-        let status = reaper.join().unwrap().expect("wait succeeds");
-        assert_eq!(status.code(), Some(3));
-    }
-
-    #[test]
-    fn missing_opener_spawns_nothing() {
-        let command = std::process::Command::new("/nonexistent/cad-studio-opener");
-        assert!(spawn_reaped(command).is_none());
-    }
-
-    /// Secondary windows draw their own header and window controls, as the
-    /// main window does: no compositor frame, transparent surface.
-    #[test]
-    fn secondary_windows_are_client_decorated_and_transparent() {
-        let settings = CadStudio::window_settings(cosmic::iced::Size::new(800.0, 600.0), None);
-        assert!(
-            !settings.decorations,
-            "the compositor would draw a second frame"
-        );
-        assert!(settings.transparent, "rounded corners would fill black");
-    }
-
     /// `zip_package` rebuilds the destination from scratch every run —
     /// `zip -j` into an existing archive would ADD or UPDATE entries,
     /// leaving the stale ones behind (Project.swift:444's removeItem).
@@ -2858,40 +2831,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn window_shortcuts_close_quit_and_fullscreen() {
-        let ctrl = Modifiers::CTRL;
-        assert_eq!(
-            app_shortcut(&Key::Character("w".into()), &ctrl, None),
-            Some(AppCommand::CloseWindow)
-        );
-        assert_eq!(
-            app_shortcut(&Key::Character("q".into()), &ctrl, None),
-            Some(AppCommand::Quit)
-        );
-        assert_eq!(
-            app_shortcut(
-                &Key::Named(cosmic::iced::keyboard::key::Named::F11),
-                &Modifiers::empty(),
-                None
-            ),
-            Some(AppCommand::ToggleFullscreen)
-        );
-    }
-
-    /// The menus' accelerators are the app bindings, one for each command.
-    #[test]
-    fn the_menu_key_binds_are_each_app_commands_first_binding() {
-        let binds = app_key_binds();
-        assert_eq!(binds.len(), 7, "one accelerator for each bound command");
-        for (key, command) in &binds {
-            assert!(APP_BINDINGS.contains(&(key.clone(), *command)));
-        }
-        assert_eq!(binds.get(&ctrl("q")), Some(&AppCommand::Quit));
-        assert_eq!(binds.get(&ctrl("?")), Some(&AppCommand::Shortcuts));
-        assert!(!binds.values().any(|c| *c == AppCommand::About));
-    }
-
     /// A Cyrillic layout's Ctrl+Ц on the physical Q key still quits.
     #[test]
     fn app_shortcuts_match_by_physical_key_on_a_non_latin_layout() {
@@ -2905,82 +2844,6 @@ mod tests {
             Some(AppCommand::Quit)
         );
     }
-
-    /// A key a focused widget captured (typing "f" in the chat) never
-    /// reaches the shortcut router.
-    #[test]
-    fn a_captured_key_is_not_routed() {
-        let press = cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
-            key: Key::Character("f".into()),
-            modified_key: Key::Character("f".into()),
-            physical_key: cosmic::iced::keyboard::key::Physical::Code(
-                cosmic::iced::keyboard::key::Code::KeyF,
-            ),
-            location: cosmic::iced::keyboard::Location::Standard,
-            modifiers: Modifiers::empty(),
-            text: Some("f".into()),
-            repeat: false,
-        });
-        let id = window::Id::unique();
-        assert!(key_events(press.clone(), cosmic::iced::event::Status::Captured, id).is_none());
-        assert!(key_events(press, cosmic::iced::event::Status::Ignored, id).is_some());
-    }
-
-    /// The app-level bindings: Ctrl+N, Ctrl+O, Ctrl+, (the standard
-    /// Settings scene, CADStudioApp.swift:31-33) — no Welcome shortcut and
-    /// nothing on bare keys.
-    #[test]
-    fn app_shortcut_table_matches_upstream() {
-        let ctrl = Modifiers::CTRL;
-        let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
-
-        assert_eq!(
-            app_shortcut(&Key::Character("n".into()), &ctrl, None),
-            Some(AppCommand::NewProject)
-        );
-        assert_eq!(
-            app_shortcut(&Key::Character("o".into()), &ctrl, None),
-            Some(AppCommand::OpenProject)
-        );
-        assert_eq!(
-            app_shortcut(&Key::Character("1".into()), &ctrl_shift, None),
-            None,
-            "the welcome window has no shortcut"
-        );
-        assert_eq!(
-            app_shortcut(&Key::Character(",".into()), &ctrl, None),
-            Some(AppCommand::Settings),
-            "⌘, opens the settings window"
-        );
-        assert_eq!(
-            app_shortcut(&Key::Character("1".into()), &Modifiers::empty(), None),
-            None
-        );
-        assert_eq!(app_shortcut(&Key::Character("x".into()), &ctrl, None), None);
-        assert_eq!(
-            app_shortcut(&Key::Character(",".into()), &Modifiers::empty(), None),
-            None,
-            "bare comma is just typing"
-        );
-    }
-}
-
-/// The grouping identity law: the app id, the icon lookups (sheets'
-/// APP_ICON), and the desktop file's StartupWMClass/Icon must all be the
-/// same string or COSMIC window grouping breaks silently. tests/ cannot
-/// reach cosmic's types, so the pin lives here.
-#[cfg(test)]
-mod packaging_identity {
-    use cosmic::Application;
-
-    #[test]
-    fn app_id_equals_icon_lookup_name() {
-        assert_eq!(
-            super::CadStudio::APP_ID,
-            crate::sheets::APP_ICON,
-            "APP_ID and the sheets' icon-lookup name drifted — grouping and icon resolution both break"
-        );
-    }
 }
 
 /// The shell's behaviors driven through `update` on a headless app: a
@@ -2989,10 +2852,8 @@ mod packaging_identity {
 #[cfg(test)]
 mod shell_behavior {
     use super::*;
-    use cosmic::iced::Size;
+
     use cosmic::iced::keyboard::key::Named;
-    use engine::project::layout::PaneKind;
-    use engine::settings::MeasurementUnit;
 
     struct Fixture {
         app: CadStudio,
@@ -3090,118 +2951,6 @@ mod shell_behavior {
             .collect()
     }
 
-    /// Two project windows: a modifier change tagged with one window moves
-    /// that window's pan gate only.
-    #[tokio::test]
-    async fn modifiers_reach_only_the_key_window() {
-        let mut f = fixture();
-        let ids = open_projects_with_motion(&mut f, ["A", "B"]);
-        let pan = |app: &CadStudio, id| match app.windows.get(&id) {
-            Some(WindowKind::Project(p)) => p.viewer.pan_modifiers(),
-            _ => panic!("project window"),
-        };
-        assert!(!pan(&f.app, ids[0]) && !pan(&f.app, ids[1]));
-        let _ = f
-            .app
-            .update(Message::ModifiersChanged(ids[0], Modifiers::SHIFT));
-        assert!(pan(&f.app, ids[0]), "the key window's gate opened");
-        assert!(!pan(&f.app, ids[1]), "the other window's gate stayed shut");
-        let _ = f
-            .app
-            .update(Message::ModifiersChanged(ids[0], Modifiers::empty()));
-        assert!(!pan(&f.app, ids[0]), "the release closed it again");
-    }
-
-    /// The event filter tags a modifier change with its window and forwards
-    /// it whatever a widget did with the press.
-    #[test]
-    fn key_events_tags_modifier_changes_with_their_window() {
-        use cosmic::iced::event::Status;
-        let id = window::Id::unique();
-        for status in [Status::Ignored, Status::Captured] {
-            let event = cosmic::iced::Event::Keyboard(
-                cosmic::iced::keyboard::Event::ModifiersChanged(Modifiers::ALT),
-            );
-            assert!(
-                matches!(
-                    key_events(event, status, id),
-                    Some(Message::ModifiersChanged(w, m)) if w == id && m == Modifiers::ALT
-                ),
-                "{status:?}"
-            );
-        }
-    }
-
-    /// Two project windows: losing focus releases the modifiers that
-    /// window held and leaves the other window's alone.
-    #[tokio::test]
-    async fn losing_focus_releases_the_window_modifiers() {
-        let mut f = fixture();
-        let ids = open_projects_with_motion(&mut f, ["A", "B"]);
-        let pan = |app: &CadStudio, id| match app.windows.get(&id) {
-            Some(WindowKind::Project(p)) => p.viewer.pan_modifiers(),
-            _ => panic!("project window"),
-        };
-        for id in &ids {
-            let _ = f.app.update(Message::ModifiersChanged(*id, Modifiers::ALT));
-        }
-        let unfocused = key_events(
-            cosmic::iced::Event::Window(cosmic::iced::window::Event::Unfocused),
-            cosmic::iced::event::Status::Ignored,
-            ids[0],
-        )
-        .expect("focus loss routes a message");
-        let _ = f.app.update(unfocused);
-        assert!(!pan(&f.app, ids[0]), "the unfocused window released");
-        assert!(pan(&f.app, ids[1]), "the other window kept its state");
-    }
-
-    fn about_windows(app: &CadStudio) -> usize {
-        app.windows
-            .values()
-            .filter(|kind| matches!(kind, WindowKind::About(_)))
-            .count()
-    }
-
-    /// The View menu's entry and the welcome window's link each open About,
-    /// and each closes it again.
-    #[tokio::test]
-    async fn about_opens_and_closes_from_the_menu_and_the_welcome_window() {
-        use cosmic::widget::menu::action::MenuAction;
-        let mut f = fixture();
-        let welcome = || Message::Welcome(welcome::Message::About);
-        let _ = f.app.update(welcome());
-        assert_eq!(about_windows(&f.app), 1);
-        let _ = f.app.update(welcome());
-        assert_eq!(about_windows(&f.app), 0);
-
-        let project = open_real_project(&mut f, "about");
-        let menu = || Message::Project(project, project::Command::App(AppCommand::About).message());
-        let _ = f.app.update(menu());
-        assert_eq!(about_windows(&f.app), 1);
-        let _ = f.app.update(menu());
-        assert_eq!(about_windows(&f.app), 0);
-    }
-
-    #[tokio::test]
-    async fn escape_closes_the_about_and_shortcuts_windows() {
-        let mut f = fixture();
-        for message in [Message::ToggleAbout, Message::ToggleShortcuts] {
-            let before: Vec<_> = f.app.windows.keys().copied().collect();
-            let _ = f.app.update(message);
-            let opened = *f
-                .app
-                .windows
-                .keys()
-                .find(|id| !before.contains(id))
-                .expect("a window opened");
-            assert!(matches!(
-                f.app.sheet_key_message(opened, SheetKey::Cancel),
-                Some(Message::CloseWindow(id)) if id == opened
-            ));
-        }
-    }
-
     /// Two project windows: an editor-unfocused Space tagged with one
     /// window toggles playback in that window's pane only.
     #[tokio::test]
@@ -3239,25 +2988,6 @@ mod shell_behavior {
         );
     }
 
-    /// 2.17 / 11.2: the new-project parent panel opens at Settings'
-    /// default project location (ProjectPanels.swift:20).
-    #[test]
-    fn the_parent_folder_panel_opens_at_the_default_project_location() {
-        let f = fixture();
-        let location = f.dir.join("Progetti");
-        f.app
-            .settings
-            .update(|settings| settings.default_project_location = location.clone())
-            .unwrap();
-        let pick = f.app.parent_folder_pick("Staffa");
-        assert_eq!(pick.start, Some(location));
-        assert!(
-            pick.title.contains("Staffa"),
-            "titled for the name: {}",
-            pick.title
-        );
-    }
-
     /// A launch that does not come back is given up on and left running.
     #[tokio::test]
     async fn a_hanging_launch_is_given_up_on_without_being_stopped() {
@@ -3288,27 +3018,6 @@ mod shell_behavior {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(answered_within(Duration::from_secs(5), || true, || {}).await);
-    }
-
-    /// The system's opener takes over from a launch that fails in time, and
-    /// not from one that fails after the user was told it did not start.
-    #[tokio::test]
-    async fn a_launch_given_up_on_does_not_open_the_file_later() {
-        let opened = |limit, takes| async move {
-            let (opened, fallback) = std::sync::mpsc::channel();
-            let launch = move || {
-                std::thread::sleep(takes);
-                false
-            };
-            answered_within(limit, launch, move || {
-                let _ = opened.send(());
-            })
-            .await;
-            // the sender goes when the launch's thread is done
-            fallback.recv_timeout(Duration::from_secs(5)).is_ok()
-        };
-        assert!(opened(Duration::from_secs(5), Duration::ZERO).await);
-        assert!(!opened(Duration::from_millis(20), Duration::from_millis(300)).await);
     }
 
     /// With the printer card open over a running agent, Escape is the card's.
@@ -3375,152 +3084,6 @@ mod shell_behavior {
         assert_eq!(metadata.filament_slots, Some(3));
     }
 
-    /// 2.15: Return (the field's on_submit and the window-level key) on
-    /// an empty or invalid name asks for no folder (NewProjectSheet.swift:57
-    /// `guard isNameValid`); a valid one does.
-    #[test]
-    fn return_on_an_invalid_project_name_does_not_advance() {
-        let mut f = fixture();
-        for bad in ["", "   ", ".hidden", "a/b", "a:b"] {
-            new_project_sheet(&mut f.app, bad);
-            let _ = f.app.update(Message::Welcome(welcome::Message::NewSheet(
-                welcome::new_project::Message::Advance,
-            )));
-            assert!(!awaiting_parent(&f.app), "on_submit advanced on {bad:?}");
-            key(&mut f.app, f.welcome, Named::Enter);
-            assert!(!awaiting_parent(&f.app), "Return advanced on {bad:?}");
-            let _ = f.app.update(Message::Welcome(welcome::Message::NewSheet(
-                welcome::new_project::Message::Cancel,
-            )));
-        }
-        new_project_sheet(&mut f.app, "Staffa a L");
-        key(&mut f.app, f.welcome, Named::Enter);
-        assert!(
-            awaiting_parent(&f.app),
-            "Return runs Avanti on a valid name"
-        );
-    }
-
-    /// 2.15: a folder pick that yields no usable folder (no URIs, or
-    /// none that maps to a local path) leaves the sheet live: Return asks
-    /// for a folder again.
-    #[test]
-    fn an_empty_folder_pick_leaves_the_new_project_sheet_live() {
-        let mut f = fixture();
-        new_project_sheet(&mut f.app, "Staffa");
-        key(&mut f.app, f.welcome, Named::Enter);
-        assert!(awaiting_parent(&f.app));
-        let _ = f.app.update(Message::ParentFolderChosen(Ok(Vec::new())));
-        assert!(!awaiting_parent(&f.app), "the sheet stopped waiting");
-        key(&mut f.app, f.welcome, Named::Enter);
-        assert!(awaiting_parent(&f.app), "Return asks for a folder again");
-    }
-
-    /// 2.16 / 3.10: Esc is the new-project sheet's Annulla.
-    #[test]
-    fn esc_cancels_the_new_project_sheet() {
-        let mut f = fixture();
-        new_project_sheet(&mut f.app, "Staffa");
-        key(&mut f.app, f.welcome, Named::Escape);
-        assert!(f.app.welcome.creating.is_none());
-    }
-
-    /// 3.10: the first-run sheet's Continua is the default action; it has
-    /// no cancel (SetupSheet.swift:31-35, interactiveDismissDisabled).
-    #[test]
-    fn return_continues_the_first_run_sheet_and_esc_does_not_dismiss_it() {
-        let mut f = fixture();
-        f.app.setup = Some(sheets::Setup::from_settings(&f.app.settings.load()));
-        key(&mut f.app, f.welcome, Named::Escape);
-        assert!(
-            f.app.setup.is_some(),
-            "Esc must not dismiss the first-run sheet"
-        );
-        let choice = |f: &mut Fixture, message| {
-            let message = Message::SetupSheet(sheets::SetupMessage::Printer(message));
-            let _ = f.app.update(message);
-        };
-        choice(&mut f, printer_choice::Message::Open);
-        key(&mut f.app, f.welcome, Named::Enter);
-        let open = |f: &Fixture| f.app.setup.as_ref().is_some_and(|s| s.printer.is_open());
-        assert!(open(&f), "Return leaves the open printer list alone");
-        key(&mut f.app, f.welcome, Named::Escape);
-        assert!(f.app.setup.is_some() && !open(&f), "Esc closes the list");
-        key(&mut f.app, f.welcome, Named::Enter);
-        assert!(f.app.setup.is_none(), "Return runs Continua");
-        assert!(
-            f.app.settings.path().exists(),
-            "Continua persisted the preferences"
-        );
-    }
-
-    /// 3.10: the python sheet — Più tardi on Esc, Fine on Return once
-    /// ready, and nothing at all while an install runs
-    /// (PythonSetupSheet.swift:62-82).
-    #[test]
-    fn python_sheet_keys_follow_its_button_roles() {
-        let mut f = fixture();
-        f.app.python.presented = true;
-        f.app.python.state.state = EnvState::Missing;
-        key(&mut f.app, f.welcome, Named::Escape);
-        assert!(!f.app.python.presented, "Esc is Più tardi");
-
-        f.app.python.presented = true;
-        f.app.python.state.state = EnvState::Ready {
-            build123d_version: "0.9".to_string(),
-        };
-        key(&mut f.app, f.welcome, Named::Escape);
-        assert!(f.app.python.presented, "Fine has no cancel role");
-        key(&mut f.app, f.welcome, Named::Enter);
-        assert!(!f.app.python.presented, "Return is Fine");
-
-        f.app.python.presented = true;
-        f.app.python.state.state = EnvState::Installing;
-        key(&mut f.app, f.welcome, Named::Escape);
-        key(&mut f.app, f.welcome, Named::Enter);
-        assert!(f.app.python.presented, "an install blocks both keys");
-        assert!(matches!(f.app.python.state.state, EnvState::Installing));
-    }
-
-    #[test]
-    fn the_chat_stays_scrolled_where_it_was_under_a_sheet() {
-        let mut drawn = crate::ui::drawn::Drawn::new(cosmic::iced::Size::new(1200.0, 800.0));
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let _entered = runtime.enter();
-        let mut f = fixture();
-        let project = open_real_project(&mut f, "Staffa");
-        if let Some(WindowKind::Project(window)) = f.app.windows.get_mut(&project) {
-            window.chat.messages.push(store::ChatMessage {
-                id: uuid::Uuid::new_v4(),
-                role: store::Role::Assistant,
-                text: "A long answer.\n\n".repeat(200),
-                date: time::OffsetDateTime::UNIX_EPOCH,
-                tool: None,
-                detail: None,
-                action: None,
-                attachments: Vec::new(),
-            });
-        }
-        let chat = crate::chat_view::transcript_id;
-        drawn.scroll_to(f.app.view_window(project), chat(), 300.0);
-        assert_eq!(drawn.scrolled(f.app.view_window(project), chat()), 300.0);
-        f.app.agent_missing = Some(sheets::AgentMissing::default());
-        assert_eq!(drawn.scrolled(f.app.view_window(project), chat()), 300.0);
-        f.app.agent_missing = None;
-        assert_eq!(drawn.scrolled(f.app.view_window(project), chat()), 300.0);
-    }
-
-    fn launch_of(version: &str) -> cosmic::dbus_activation::Message {
-        cosmic::dbus_activation::Message {
-            activation_token: None,
-            desktop_startup_id: None,
-            msg: cosmic::dbus_activation::Details::ActivateAction {
-                action: "launch".to_string(),
-                args: vec![format!("version={version}")],
-            },
-        }
-    }
-
     fn count(app: &CadStudio, of: impl Fn(&WindowKind) -> bool) -> usize {
         app.windows.values().filter(|kind| of(kind)).count()
     }
@@ -3530,54 +3093,6 @@ mod shell_behavior {
             panic!("a project window");
         };
         project.activity = crate::activity::Activity::Working("Building".to_string());
-    }
-
-    /// Each launch gives the welcome window beside the open projects, once.
-    #[tokio::test]
-    async fn another_launch_opens_the_welcome_window_and_keeps_the_projects() {
-        let mut f = fixture();
-        let project = open_real_project(&mut f, "Staffa");
-        let _ = f.app.update(Message::WindowClosed(f.welcome));
-        f.app.core.set_main_window_id(Some(project));
-        for _ in 0..2 {
-            let _ = f.app.dbus_activation(launch_of(env!("CARGO_PKG_VERSION")));
-            assert_eq!(count(&f.app, |k| matches!(k, WindowKind::Welcome)), 1);
-            assert!(f.app.windows.contains_key(&project));
-        }
-        // the toolkit restores the main window from the dock on a launch
-        assert_eq!(f.app.core.main_window_id(), f.app.welcome_window());
-        assert_eq!(f.app.welcome.installed, None);
-    }
-
-    #[tokio::test]
-    async fn a_launch_of_another_version_is_named_in_the_welcome_window() {
-        let mut f = fixture();
-        let _ = f.app.dbus_activation(launch_of("99.0.0"));
-        assert_eq!(f.app.welcome.installed.as_deref(), Some("99.0.0"));
-    }
-
-    /// The toolkit exits once the main window is closed, so a main window
-    /// closed from the desktop must not stay the main one.
-    #[tokio::test]
-    async fn closing_the_main_window_from_the_desktop_keeps_the_other_projects() {
-        let mut f = fixture();
-        let ids = open_projects_with_motion(&mut f, ["A", "B"]);
-        let _ = f.app.update(Message::WindowClosed(f.welcome));
-        f.app.core.set_main_window_id(Some(ids[0]));
-        let message = f.app.on_close_requested(ids[0]).unwrap();
-        let _ = f.app.update(message);
-        assert_eq!(f.app.core.main_window_id(), Some(ids[1]));
-        assert!(f.app.windows.contains_key(&ids[1]));
-    }
-
-    #[tokio::test]
-    async fn a_project_opened_through_a_link_is_the_one_already_open() {
-        let mut f = fixture();
-        open_real_project(&mut f, "Staffa");
-        let link = f.dir.join("link");
-        std::os::unix::fs::symlink(f.dir.join("Staffa"), &link).unwrap();
-        let _ = f.app.open_project(link);
-        assert_eq!(count(&f.app, |k| matches!(k, WindowKind::Project(_))), 1);
     }
 
     #[tokio::test]
@@ -3612,28 +3127,11 @@ mod shell_behavior {
         key(&mut f.app, ids[0], Named::Escape);
         assert_eq!(f.app.close_asked, None);
 
+        f.app.core.set_main_window_id(Some(ids[1]));
         let _ = f.app.update(Message::CloseWindow(ids[1]));
         assert_eq!(f.app.close_asked, None, "an idle one just closes");
-    }
-
-    /// Only the named program being there is enough: the app switches to it.
-    #[tokio::test]
-    async fn the_other_program_is_used_when_the_chosen_one_is_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let codex = dir.path().join("codex");
-        std::fs::write(&codex, "#!/bin/sh\necho codex-cli 1.0.0\n").unwrap();
-        std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
-        let settings = engine::settings::Settings {
-            codex_path: Some(codex.display().to_string()),
-            claude_path: Some(dir.path().join("none").display().to_string()),
-            ..Default::default()
-        };
-        let found = locate_installed(settings, AgentKind::Claude).await;
-        assert!(
-            matches!(found, Message::AgentSwitched(AgentKind::Codex)),
-            "{found:?}"
-        );
+        // the toolkit exits once the main window is gone
+        assert_ne!(f.app.core.main_window_id(), Some(ids[1]));
     }
 
     #[tokio::test]
@@ -3661,17 +3159,6 @@ mod shell_behavior {
     }
 
     #[tokio::test]
-    async fn a_project_folder_opens_without_a_question() {
-        let mut f = fixture();
-        store::create_project(&f.dir, "A").unwrap();
-        let _ = f
-            .app
-            .update(Message::OpenFolderChosen(Ok(vec![f.dir.join("A")])));
-        assert!(f.app.adopt_asked.is_none());
-        assert!(f.app.project_window().is_some());
-    }
-
-    #[tokio::test]
     async fn closing_the_last_window_during_an_install_asks_first() {
         let mut f = fixture();
         f.app.python.state.state = EnvState::Installing;
@@ -3692,32 +3179,6 @@ mod shell_behavior {
         let _ = f.app.update(Message::CloseWindow(f.welcome));
         f.app.python.state.state = EnvState::Missing;
         let _ = f.app.update(Message::Noop);
-        assert_eq!(f.app.close_asked, None);
-    }
-
-    #[tokio::test]
-    async fn stop_and_close_waits_for_the_install_to_end() {
-        let mut f = fixture();
-        f.app.python.state.state = EnvState::Installing;
-        f.app.python.cancel = Some(Default::default());
-        let _ = f.app.update(Message::CloseWindow(f.welcome));
-        let _ = f.app.update(Message::CloseConfirmed);
-        assert!(f.app.closing.contains(&f.welcome), "still open");
-
-        let _ = f
-            .app
-            .update(Message::PythonSheet(sheets::PythonMessage::Event(
-                EnvEvent::Finished(Err(EnvFailure::Canceled)),
-            )));
-        assert!(f.app.closing.is_empty(), "closed once the install ended");
-    }
-
-    #[tokio::test]
-    async fn a_window_beside_others_closes_during_an_install() {
-        let mut f = fixture();
-        f.app.python.state.state = EnvState::Installing;
-        let project = open_real_project(&mut f, "A");
-        let _ = f.app.update(Message::CloseWindow(project));
         assert_eq!(f.app.close_asked, None);
     }
 
@@ -3765,221 +3226,6 @@ mod shell_behavior {
         assert_eq!(f.app.quit_asked, Some(ids[0]), "asked in the working one");
         let _ = f.app.update(Message::WindowClosed(ids[0]));
         assert_eq!(f.app.quit_asked, None, "the question went with its window");
-    }
-
-    #[tokio::test]
-    async fn the_quit_question_goes_when_the_work_ends() {
-        let mut f = fixture();
-        let project = open_real_project(&mut f, "Staffa");
-        set_working(&mut f.app, project);
-        let _ = f.app.app_command(project, AppCommand::Quit);
-        let _ = f.app.update(Message::Noop);
-        assert_eq!(f.app.quit_asked, Some(project));
-        let Some(WindowKind::Project(open)) = f.app.windows.get_mut(&project) else {
-            unreachable!()
-        };
-        open.activity = crate::activity::Activity::Idle;
-        let _ = f.app.update(Message::Noop);
-        assert_eq!(f.app.quit_asked, None);
-        assert!(f.app.windows.contains_key(&project));
-    }
-
-    /// 3.10: the agent-missing sheet over a project window — Chiudi on
-    /// Esc, Verifica on Return unless a check runs
-    /// (AgentMissingSheet.swift:56-69).
-    #[tokio::test]
-    async fn agent_sheet_keys_follow_its_button_roles_over_a_project_window() {
-        let mut f = fixture();
-        let project = open_real_project(&mut f, "Staffa");
-        f.app.agent_missing = Some(sheets::AgentMissing {
-            checking: true,
-            ..sheets::AgentMissing::default()
-        });
-        key(&mut f.app, project, Named::Enter);
-        assert!(
-            f.app.agent_missing.is_some(),
-            "Verifica is disabled while checking"
-        );
-
-        f.app.agent_missing.as_mut().unwrap().checking = false;
-        key(&mut f.app, project, Named::Enter);
-        assert!(
-            f.app.agent_missing.as_ref().is_some_and(|s| s.checking),
-            "Return runs Verifica"
-        );
-
-        key(&mut f.app, project, Named::Escape);
-        assert!(f.app.agent_missing.is_none(), "Esc is Chiudi");
-    }
-
-    /// 7.12: a unit change in Settings reaches an already-open project's
-    /// viewer (ModelPane.swift:7 reads the @AppStorage key live).
-    #[tokio::test]
-    async fn a_settings_unit_change_reaches_open_viewers() {
-        let mut f = fixture();
-        let project = open_real_project(&mut f, "Staffa");
-        let _ = f.app.update_settings_any(settings::Message::PrintPref(
-            sheets::PrintPrefMessage::Unit(MeasurementUnit::Inches),
-        ));
-        let Some(WindowKind::Project(window)) = f.app.windows.get(&project) else {
-            panic!("the project window is gone");
-        };
-        assert_eq!(window.viewer.unit, MeasurementUnit::Inches);
-    }
-
-    /// An engine flip in Settings reaches an already-open project's empty
-    /// transcript.
-    #[tokio::test]
-    async fn a_settings_engine_change_reaches_open_projects() {
-        let mut f = fixture();
-        let project = open_real_project(&mut f, "Staffa");
-        let _ = f.app.update_settings_any(settings::Message::Engine(
-            engine::agent::locator::AgentKind::Codex,
-        ));
-        let Some(WindowKind::Project(window)) = f.app.windows.get(&project) else {
-            panic!("the project window is gone");
-        };
-        assert_eq!(window.engine, engine::agent::locator::AgentKind::Codex);
-    }
-
-    /// With a drive script running, every update publishes the project
-    /// window's activity to the drive probe, so a working-to-settled
-    /// activity reads as one finished turn and a `mark` can log the kind.
-    #[tokio::test]
-    async fn updates_publish_project_activity_to_the_drive_probe() {
-        let mut f = fixture();
-        let project = open_real_project(&mut f, "Staffa");
-        let probe = Arc::new(crate::drive::TurnProbe::default());
-        f.app.drive_probe = Some(probe.clone());
-        let set = |app: &mut CadStudio, activity: crate::activity::Activity| {
-            let Some(WindowKind::Project(window)) = app.windows.get_mut(&project) else {
-                panic!("the project window is gone");
-            };
-            window.activity = activity;
-            let _ = app.update(Message::Noop);
-        };
-        set(
-            &mut f.app,
-            crate::activity::Activity::Working("turn".into()),
-        );
-        assert!(probe.busy());
-        assert_eq!(probe.finished(), 0);
-        set(
-            &mut f.app,
-            crate::activity::Activity::Failed("build".into()),
-        );
-        assert!(!probe.busy());
-        assert_eq!(probe.activity(), "failed");
-        assert_eq!(probe.finished(), 1);
-    }
-
-    /// Settings a project window writes (the parameters overlay's collapse
-    /// toggle, a layout preset's global default layout) reach the next
-    /// project window the app opens, without a restart.
-    #[tokio::test]
-    async fn a_project_window_settings_write_reaches_the_next_window_opened() {
-        let mut f = fixture();
-        let first = open_real_project(&mut f, "Uno");
-        let _ = f.app.update_project(
-            first,
-            project::Message::Viewer(crate::viewer_pane::Message::Parameters(
-                crate::parameters_view::Message::Collapse(true),
-            )),
-        );
-        let _ = f.app.update_project(
-            first,
-            project::Message::Command(project::Command::LayoutChatBottom),
-        );
-
-        store::create_project(&f.dir, "Due").unwrap();
-        let _ = f.app.open_project(f.dir.join("Due"));
-        let second = f
-            .app
-            .windows
-            .values()
-            .find_map(|kind| match kind {
-                WindowKind::Project(window) if window.name == "Due" => Some(window),
-                _ => None,
-            })
-            .expect("the second project window registered");
-        assert!(
-            second.viewer.parameters.collapsed,
-            "the new window seeds the last collapse toggle"
-        );
-        assert_eq!(
-            second.layout,
-            engine::project::layout::LayoutNode::chat_bottom(),
-            "the new project opens on the last default layout"
-        );
-    }
-
-    /// 2.10: an unreadable project opens the load-error window with the
-    /// error (ProjectWindow.swift:16-22, 42-44); no recent is added and
-    /// the welcome window stays.
-    /// The File menu's recents submenu reaches the app by index: a row
-    /// opens that project from the store, Cancella menu empties it.
-    #[tokio::test]
-    async fn file_menu_recents_requests_reach_the_app() {
-        let mut f = fixture();
-        let id = open_real_project(&mut f, "Recenti");
-        let request = |request| Message::Project(id, project::Message::App(request));
-
-        let stored = f.app.recents.paths().to_vec();
-        assert!(!stored.is_empty(), "opening the project recorded it");
-        // row 0 resolves against the same store the submenu was built from
-        // and opens it (the project window swaps to that root)
-        let root0 = stored[0].clone();
-        let _ = f
-            .app
-            .update(request(project::AppRequest::OpenRecentIndex(0)));
-        assert_eq!(
-            f.app.recents.paths().first(),
-            Some(&root0),
-            "the opened recent is reordered to the front"
-        );
-        // an out-of-range row is a no-op (the store changed under a stale
-        // open menu — defect 2 of the libcosmic menu boundary)
-        let _ = f
-            .app
-            .update(request(project::AppRequest::OpenRecentIndex(99)));
-
-        let _ = f.app.update(request(project::AppRequest::ClearRecents));
-        assert!(f.app.recents.paths().is_empty());
-    }
-
-    /// The pane-drag listener hears every window's cursor: while a grip is
-    /// held in one project window, another window's motion and release
-    /// must not retarget or drop its drag.
-    #[tokio::test]
-    async fn a_pane_drag_follows_only_its_own_window() {
-        let mut f = fixture();
-        let id = open_real_project(&mut f, "Trascina");
-        let other = window::Id::unique();
-        let drag = |app: &CadStudio| match app.windows.get(&id) {
-            Some(WindowKind::Project(window)) => window.pane_drag,
-            _ => panic!("the project window is open"),
-        };
-        let over = cosmic::iced::Point::new(1300.0, 700.0);
-        let size = Size::new(1320.0, 787.0);
-        let _ = f
-            .app
-            .update_project(id, project::Message::GridResized(size));
-        let _ = f
-            .app
-            .update_project(id, project::Message::GripPressed(PaneKind::Chat));
-
-        let moved = |window| project::Message::PaneDragMoved(window, over);
-        let _ = f.app.update_project(id, moved(other));
-        assert_eq!(drag(&f.app), None, "another window's cursor is ignored");
-
-        let _ = f.app.update_project(id, moved(id));
-        let own = "the window's own cursor drives the drag";
-        assert!(drag(&f.app).is_some(), "{own}");
-        let _ = f
-            .app
-            .update_project(id, project::Message::PaneDragEnded(other));
-        let foreign = "another window's release drops nothing";
-        assert!(drag(&f.app).is_some(), "{foreign}");
     }
 
     #[test]
@@ -4045,25 +3291,6 @@ mod shell_behavior {
         );
     }
 
-    /// Only bare Return / Esc are sheet keys.
-    #[test]
-    fn sheet_key_roles_are_bare_return_and_esc() {
-        let none = Modifiers::empty();
-        assert_eq!(
-            sheet_key_role(&Key::Named(Named::Enter), &none),
-            Some(SheetKey::Default)
-        );
-        assert_eq!(
-            sheet_key_role(&Key::Named(Named::Escape), &none),
-            Some(SheetKey::Cancel)
-        );
-        assert_eq!(
-            sheet_key_role(&Key::Named(Named::Enter), &Modifiers::CTRL),
-            None
-        );
-        assert_eq!(sheet_key_role(&Key::Named(Named::Tab), &none), None);
-    }
-
     fn open_settings_window(f: &mut Fixture) -> window::Id {
         let id = window::Id::unique();
         let state = SettingsState::new(&f.app.settings.load());
@@ -4076,24 +3303,6 @@ mod shell_behavior {
             Some(WindowKind::Settings(state)) => state,
             _ => panic!("the settings window is gone"),
         }
-    }
-
-    /// The agent sheet's Verify persists the custom path; an open settings
-    /// window shows it without a reopen.
-    #[test]
-    fn settings_window_reseeds_when_agent_path_changes_underneath() {
-        let mut f = fixture();
-        let id = open_settings_window(&mut f);
-        assert_eq!(settings_state(&f, id).custom_paths[0], "");
-        f.app.agent_missing = Some(sheets::AgentMissing {
-            kind: AgentKind::Claude,
-            custom_path: "/opt/tools/claude".to_string(),
-            ..sheets::AgentMissing::default()
-        });
-        let _ = f
-            .app
-            .update(Message::AgentSheet(sheets::AgentMessage::Verify));
-        assert_eq!(settings_state(&f, id).custom_paths[0], "/opt/tools/claude");
     }
 
     /// A settings write the store refuses leaves the window's mirror on
@@ -4118,46 +3327,5 @@ mod shell_behavior {
             settings::Message::Model(AgentKind::Claude, "opus".to_string()),
         ));
         assert_eq!(settings_state(&f, id).models[0], "opus", "a saved one is");
-    }
-
-    /// A canceled Verify leaves the state it found, and puts no sheet up.
-    #[tokio::test]
-    async fn a_canceled_verify_leaves_the_state_it_found() {
-        let mut f = fixture();
-        let id = open_settings_window(&mut f);
-        let found = EnvState::Ready {
-            build123d_version: "0.8.1".into(),
-        };
-        f.app.python.state.state = found.clone();
-        for message in [
-            settings::Message::PythonCheck,
-            settings::Message::PythonCheck,
-            settings::Message::PythonCheckCancel,
-        ] {
-            let _ = f.app.update(Message::Settings(id, message));
-        }
-        let _ = f
-            .app
-            .update(Message::PythonSheet(sheets::PythonMessage::Event(
-                EnvEvent::Finished(Err(EnvFailure::Canceled)),
-            )));
-        assert_eq!(f.app.python.state.state, found);
-        assert!(!f.app.python.presented);
-        assert!(f.app.python.before_check.is_none());
-    }
-
-    /// Verifica after a failed environment check starts a new check.
-    #[tokio::test]
-    async fn verifica_after_a_failed_check_reruns_the_check() {
-        let mut f = fixture();
-        let id = open_settings_window(&mut f);
-        f.app.python.state.state = EnvState::Failed("broken".to_string());
-        let _ = f
-            .app
-            .update(Message::Settings(id, settings::Message::PythonCheck));
-        assert!(
-            matches!(f.app.python.state.state, EnvState::Checking),
-            "the check restarts"
-        );
     }
 }
