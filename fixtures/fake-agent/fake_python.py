@@ -2,6 +2,7 @@
 """Fake venv python for engine tests (M5 T2/T6).
 
 Env: CAD_FAKE_PY_MODE   = copy | fail | fail_stdout | hang | verify (default copy)
+     CAD_FAKE_PY_SECONDS = how long it takes at least (default 0)
      CAD_FAKE_PY_FIXTURES = dir whose files are copied into ./output/ (mode copy)
      CAD_FAKE_PY_ARGV_OUT = file to append one JSON line {"argv","cwd","env"} per run
 """
@@ -15,6 +16,7 @@ if argv_out:
         f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "env": env}) + "\n")
 
 mode = os.environ.get("CAD_FAKE_PY_MODE", "copy")
+time.sleep(float(os.environ.get("CAD_FAKE_PY_SECONDS", "0")))
 if mode == "fail":
     sys.stdout.write("generating model\n")
     sys.stderr.write("Traceback (most recent call last):\n  File \"model.py\", line 5\n"

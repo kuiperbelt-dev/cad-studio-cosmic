@@ -314,13 +314,17 @@ async fn startup_check_through_slider_to_restore() {
     );
     std::fs::remove_file(root.join("output/model.3mf")).unwrap();
 
+    // Long enough to be seen at work.
+    // SAFETY: as above, ENV_LOCK is held.
+    unsafe { std::env::set_var("CAD_FAKE_PY_SECONDS", "0.5") };
     let _ = window.update(Message::Viewer(app::viewer_pane::Message::ParameterCommit(
         "wall".into(),
         3.0,
     )));
     assert!(
         window.is_busy(),
-        "the build's Working activity reaches the window (stop button, timer)"
+        "the build's Working activity reaches the window (stop button, timer): {:?}",
+        window.bridge.activity()
     );
     run_until(
         &mut window,
@@ -426,6 +430,7 @@ async fn startup_check_through_slider_to_restore() {
         std::env::remove_var("CAD_FAKE_ARGV_OUT");
         std::env::remove_var("CAD_FAKE_COPY_FROM");
         std::env::remove_var("CAD_FAKE_PY_MODE");
+        std::env::remove_var("CAD_FAKE_PY_SECONDS");
         std::env::remove_var("CAD_FAKE_PY_FIXTURES");
     }
     drop(messages);
@@ -450,6 +455,8 @@ async fn failed_build_renders_row_activity_and_fix_action() {
         std::env::set_var("CAD_FAKE_SCENARIO", fixture_fake("scenarios/slice.jsonl"));
         std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
         std::env::set_var("CAD_FAKE_PY_MODE", "fail");
+        // Long enough to be seen at work.
+        std::env::set_var("CAD_FAKE_PY_SECONDS", "0.5");
     }
 
     let settings = Settings::default();
@@ -465,7 +472,8 @@ async fn failed_build_renders_row_activity_and_fix_action() {
     let _ = window.update(Message::Command(app::windows::project::Command::Build));
     assert!(
         window.is_busy(),
-        "the build's Working activity reaches the window"
+        "the build's Working activity reaches the window: {:?}",
+        window.bridge.activity()
     );
     run_until(
         &mut window,
@@ -528,6 +536,7 @@ async fn failed_build_renders_row_activity_and_fix_action() {
         std::env::remove_var("CAD_FAKE_SCENARIO");
         std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
         std::env::remove_var("CAD_FAKE_PY_MODE");
+        std::env::remove_var("CAD_FAKE_PY_SECONDS");
     }
     drop(messages);
     drop(guard);

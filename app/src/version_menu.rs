@@ -65,16 +65,30 @@ pub fn prompt_summary(prompt: &str) -> String {
 }
 
 /// A script's parameter name as words: `LID_CLEARANCE` is "Lid clearance".
+/// A letter on its own is a symbol and stays a capital: "Corner R".
 pub fn readable_name(name: &str) -> String {
-    let spaced = name.replace('_', " ");
-    let mut chars = spaced.trim().chars();
-    let Some(first) = chars.next() else {
-        return name.to_string();
-    };
-    first
-        .to_uppercase()
-        .chain(chars.flat_map(char::to_lowercase))
-        .collect()
+    let words: Vec<String> = name
+        .split('_')
+        .filter(|word| !word.is_empty())
+        .enumerate()
+        .map(|(i, word)| {
+            let mut chars = word.chars();
+            let first = chars.next().into_iter();
+            if i == 0 || word.chars().count() == 1 {
+                first
+                    .flat_map(char::to_uppercase)
+                    .chain(chars.flat_map(char::to_lowercase))
+                    .collect()
+            } else {
+                word.to_lowercase()
+            }
+        })
+        .collect();
+    if words.is_empty() {
+        name.to_string()
+    } else {
+        words.join(" ")
+    }
 }
 
 /// A version's prompt in words. A slider or typed value records
@@ -510,6 +524,8 @@ mod tests {
         );
         assert_eq!(describe("RIBS = 3", script), "Ribs 3");
         assert_eq!(describe("WIDTH = 23", ""), "Width 23");
+        assert_eq!(describe("CORNER_R = 6", ""), "Corner R 6");
+        assert_eq!(readable_name("_"), "_");
         assert_eq!(describe("make x = bigger", script), "make x = bigger");
         assert_eq!(describe("a hook\nfor my rail", script), "a hook");
     }
