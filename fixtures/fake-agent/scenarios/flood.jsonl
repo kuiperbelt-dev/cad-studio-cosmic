@@ -4507,7 +4507,7 @@
 {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 511, "session_id": "00000000-0000-0000-0000-000000000a0f1"}
 {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 512, "session_id": "00000000-0000-0000-0000-000000000a0f1"}
 {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 513, "session_id": "00000000-0000-0000-0000-000000000a0f1"}
-#sleep 30
+#sleep 20000
 {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 514, "session_id": "00000000-0000-0000-0000-000000000a0f1"}
 {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 515, "session_id": "00000000-0000-0000-0000-000000000a0f1"}
 {"type": "system", "subtype": "thinking_tokens", "estimated_tokens": 516, "session_id": "00000000-0000-0000-0000-000000000a0f1"}
