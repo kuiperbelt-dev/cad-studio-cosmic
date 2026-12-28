@@ -1741,7 +1741,8 @@ impl ViewerPane {
                 }
                 Err(why) => {
                     self.study = None;
-                    self.motion_error = Some(fl!("animation-json-non-valido", error = why));
+                    crate::settings_store::log(&format!("animation.json is not valid: {why}"));
+                    self.motion_error = Some(fl!("animation-json-non-valido"));
                 }
             }
         }
@@ -4097,16 +4098,14 @@ mod tests {
         write_animation(&root, br#"{"frames":[{"t":0}]}"#);
         let _ = pane.update(Message::Reload(ReloadKind::Motion));
         assert!(pane.study.is_none() && pane.motion_error.is_none());
-        // malformed: the study clears and the error surfaces, substituted
+        // malformed: the study clears and the error surfaces
         write_animation(&root, b"{ not json");
         let _ = pane.update(Message::Reload(ReloadKind::Motion));
         assert!(pane.study.is_none());
-        let error = pane.motion_error.as_deref().unwrap();
-        assert!(
-            error.starts_with("animation.json"),
-            "substituted fl! text: {error}"
+        assert_eq!(
+            pane.motion_error.as_deref(),
+            Some("The animation can’t be played. Ask for it again.")
         );
-        assert!(!error.contains("%@"), "placeholder substituted");
     }
 
     #[test]

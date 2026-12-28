@@ -748,7 +748,7 @@ mod tests {
             },
             t0,
         );
-        assert_eq!(row_text(&state), ["Thinking · about 50 tokens"]);
+        assert_eq!(row_text(&state), ["Thinking…"]);
 
         // 2.3 s of open interval rounds to 2
         state.apply_at(
@@ -1038,7 +1038,7 @@ mod tests {
         state.apply_at(&failed("api error status 401", true, Some(1)), now);
         assert_eq!(
             row_text(&state),
-            ["Claude Code isn't signed in. Open Terminal and run `claude` to sign in."]
+            ["You are signed out of Claude Code. Open Terminal, type `claude` and press Enter."]
         );
         let row = &state.messages[0];
         assert_eq!(row.role, Role::System);
@@ -1081,7 +1081,7 @@ mod tests {
         auth.apply_at(&failed("401 unauthorized", true, Some(1)), now);
         assert_eq!(
             row_text(&auth),
-            ["Codex isn't signed in. Open Terminal and run `codex login` to sign in."]
+            ["You are signed out of Codex. Open Terminal, type `codex login` and press Enter."]
         );
 
         let mut errored = ChatState::new(Vec::new());
@@ -1100,7 +1100,7 @@ mod tests {
         claude.apply_at(&failed("401", true, Some(1)), now);
         assert_eq!(
             row_text(&claude),
-            ["Claude Code isn't signed in. Open Terminal and run `claude` to sign in."]
+            ["You are signed out of Claude Code. Open Terminal, type `claude` and press Enter."]
         );
     }
 
@@ -1160,9 +1160,7 @@ mod tests {
         // the engine names the row; the reducer resolves the catalog text
         assert_eq!(
             row_text(&state),
-            [
-                "The previous session wasn’t found: the conversation context has been reset, but the existing model.py remains the basis of the work."
-            ]
+            ["The AI no longer remembers this chat. It goes on from the part as it is."]
         );
         assert_eq!(state.messages[0].role, Role::System);
         assert_eq!(state.messages[0].action, None);

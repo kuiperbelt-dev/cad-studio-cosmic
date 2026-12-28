@@ -788,8 +788,10 @@ impl Bridge {
             // error without a process ever running
             Err(err) => {
                 let mut pipeline = self.pipeline();
+                crate::settings_store::log(&format!("the build could not start: {err}"));
                 pipeline.build_error = Some(err.to_string());
-                pipeline.activity = Activity::Failed(fl!("errore-nello-script"));
+                pipeline.activity =
+                    Activity::Failed(fl!("la-compilazione-di-model-py-non-riuscita"));
                 Ok(())
             }
         }
