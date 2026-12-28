@@ -56,7 +56,17 @@
   <content_rating type="oars-1.1"/>
   <launchable type="desktop-id">dev.kuiperbelt.CadStudio.desktop</launchable>
   <releases>
-    <release version="@CARGO_PKG_VERSION@" date="2026-12-24">
+    <release version="@CARGO_PKG_VERSION@" date="2026-12-27">
+      <description>
+        <ul>
+          <li>The first setup downloads what it needs, shows how far it is, and can be canceled.</li>
+          <li>Stopping, closing or a failed build no longer changes your part. The last one that worked stays.</li>
+          <li>The list of versions says what changed and when.</li>
+          <li>New icon and plainer words in the settings.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.4.1" date="2026-12-24">
       <description>
         <ul>
           <li>Open in Slicer keeps every setting of your own filament presets when a project uses two or more filaments.</li>

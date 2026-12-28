@@ -1,6 +1,6 @@
 # CAD Studio changelog
 
-## 1.4.2 (not released yet)
+## 1.4.2 (2026-12-27)
 
 - Messages in plain words.
 - In a narrow drawing pane, Open in Viewer is an icon and is no longer cut off.
