@@ -87,6 +87,3 @@ pub fn clip_lines(code: &str, limit: usize) -> String {
     out.push('…');
     out
 }
-
-#[cfg(test)]
-mod tests {}

@@ -37,6 +37,3 @@ pub fn parse<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> Invocation 
     }
     Invocation::Launch
 }
-
-#[cfg(test)]
-mod tests {}

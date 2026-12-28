@@ -286,6 +286,3 @@ pub fn push_sized<'a, M: Clone + 'a>(
     .on_press_maybe(on_press)
     .into()
 }
-
-#[cfg(test)]
-mod tests {}

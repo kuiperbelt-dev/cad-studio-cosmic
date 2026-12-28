@@ -362,10 +362,6 @@ pub struct MeshPipeline {
     /// only by the `*_count_for_tests` accessors.
     #[cfg_attr(not(test), allow(dead_code))]
     alloc_count: u32,
-    /// Ghost vertex+edge uploads since creation — one per ghost part
-    /// restage. Read only by `ghost_upload_count_for_tests`.
-    #[cfg_attr(not(test), allow(dead_code))]
-    ghost_upload_count: u32,
 }
 
 impl MeshPipeline {
@@ -495,7 +491,6 @@ impl MeshPipeline {
             wireframe: false,
             upload_count: 0,
             alloc_count: 0,
-            ghost_upload_count: 0,
         }
     }
 
@@ -742,7 +737,6 @@ impl MeshPipeline {
             };
             match uploaded {
                 Ok(residents) => {
-                    self.ghost_upload_count += residents.len() as u32;
                     self.ghost_residents = residents;
                     self.ghost_identity = ghost_id;
                 }

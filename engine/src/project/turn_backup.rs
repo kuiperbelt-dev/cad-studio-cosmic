@@ -534,4 +534,23 @@ mod tests {
             Some(BEFORE)
         );
     }
+
+    #[test]
+    fn the_oldest_script_set_aside_is_the_one_dropped() {
+        let dir = project();
+        let folder = replaced_dir(dir.path());
+        std::fs::create_dir_all(&folder).unwrap();
+        for at in 1..=51 {
+            std::fs::write(folder.join(format!("model-{at}.py")), "s").unwrap();
+        }
+        std::fs::write(folder.join("notes.txt"), "keep").unwrap();
+        set_aside(dir.path(), b"newest").unwrap();
+        let has = |name: &str| folder.join(name).exists();
+        assert!(!has("model-1.py") && has("model-51.py") && has("notes.txt"));
+        let newest = std::fs::read_dir(&folder)
+            .unwrap()
+            .flatten()
+            .any(|entry| std::fs::read(entry.path()).unwrap() == b"newest");
+        assert!(newest);
+    }
 }

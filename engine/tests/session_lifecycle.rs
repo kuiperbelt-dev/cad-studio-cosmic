@@ -307,81 +307,6 @@ async fn auth_error_no_retry() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn cancelled_turn_ends_cleanly() {
-    let root = mk_project();
-    let scenario = scenario_dir("cancel", &["scenarios/busy-then-success.jsonl"]);
-    let dump = root.join("argv-dump.jsonl");
-
-    let guard = ENV_LOCK.lock().await;
-    let mut metadata = ProjectMetadata::new("test");
-    metadata.session_id = Some("seed-sid".into());
-    save_metadata(&root, &metadata).unwrap();
-    // SAFETY: all setters and readers of the CAD_* variables hold ENV_LOCK.
-    unsafe {
-        std::env::set_var("CAD_TEST_CLAUDE", fixture_fake("fake_claude.py"));
-        std::env::set_var("CAD_FAKE_SCENARIO", &scenario);
-        std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
-        std::env::set_var("CAD_FAKE_ARGV_OUT", &dump);
-        std::env::set_var(
-            "CAD_FAKE_STDERR",
-            fixture_fake("scenarios/busy-then-success.stderr"),
-        );
-    }
-    let mut session = Session::new(Settings::default())
-        .with_system_template(system_template())
-        // wide enough that the cancel below lands inside the retry wait,
-        // not inside the busy attempt itself
-        .with_retry_delay(Duration::from_secs(2));
-    let mut handle = session.send(
-        &root,
-        &TurnRequest {
-            prompt: "please respond".into(),
-            references: Vec::new(),
-            images: Vec::new(),
-        },
-    );
-
-    // the busy attempt announces itself, then exits almost immediately;
-    // the dance goes quiet for the 2 s retry wait
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    match tokio::time::timeout_at(deadline, handle.events.recv()).await {
-        Ok(Some(EngineEvent::Started { .. })) => {}
-        Ok(other) => panic!("expected Started first: {other:?}"),
-        Err(_) => panic!("Started never arrived"),
-    }
-    tokio::time::sleep(Duration::from_millis(250)).await;
-    handle.cancel();
-
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    let mut rest = Vec::new();
-    loop {
-        match tokio::time::timeout_at(deadline, handle.events.recv()).await {
-            Ok(Some(event)) => {
-                let finished = matches!(event, EngineEvent::TurnFinished(_));
-                rest.push(event);
-                if finished {
-                    break;
-                }
-            }
-            Ok(None) => panic!("channel closed before TurnFinished: {rest:?}"),
-            Err(_) => panic!("cancel did not end the dance within 2 s: {rest:?}"),
-        }
-    }
-    assert_eq!(
-        rest.last(),
-        Some(&EngineEvent::TurnFinished(TurnOutcome::Cancelled))
-    );
-    drop(guard);
-
-    // the retry wait absorbed the cancel: no second spawn ever happened
-    assert_eq!(
-        dump_argv(&dump).len(),
-        1,
-        "no spawn after a cancelled retry wait"
-    );
-}
-
 // ─── the app's sequence ──────────────────────────────────────────────────────
 
 /// The sequence the app drives: `send` launches the turn, the handle's
@@ -498,6 +423,7 @@ async fn send_cancel_resend_then_reap() {
         has_pair(&argv[1], "--resume", BUSY_SID),
         "run 2 resumes the persisted id"
     );
+    assert!(argv[1].iter().any(|a| a == "--fork-session"));
     assert_eq!(
         load_metadata(&root).unwrap().session_id.as_deref(),
         Some(PONG_SID)

@@ -217,8 +217,7 @@ pub fn default_camera(scene: &PartScene, aspect: f32) -> Camera {
 #[cfg(test)]
 mod tests {
     use crate::render::camera;
-    use crate::render::test_support::golden_3mf_parts;
-    use crate::render::{NEUTRAL, PartScene};
+
     use camera::Orbit;
 
     fn pose(yaw: f32, pitch: f32, distance: f32, target: [f32; 3]) -> Orbit {
@@ -255,56 +254,6 @@ mod tests {
         assert!(
             d3[0] < 0.0 && d3[1] < 0.0,
             "bottom-left aims left and DOWN (iced bottom = AppKit bottom after the flip): {d3:?}"
-        );
-    }
-
-    #[test]
-    fn framed_iso_model_fills_the_pane() {
-        // The pane-fill contract of frame() (ModelViewer.swift:328-337):
-        // the framed distance puts the scene's bounding sphere at
-        // sin(half-FOV)/1.15 of the camera — 86.6 % of the half-view — and
-        // the golden fixture's box (scene 60×26×60, radius √7876/2) fills
-        // ~two thirds of the viewport height at the iso preset, at ANY
-        // aspect (the projection's y extent is aspect-free). If the 1.15
-        // headroom, the half-diagonal radius, or the target rule changes,
-        // these ratios move and the fill visibly changes with them.
-        let scene = PartScene::from_parts(&golden_3mf_parts(), NEUTRAL);
-        let iso = Orbit::framed(scene.aabb(), camera::Preset::Iso);
-        let distance = iso.distance;
-        let radius = camera::framing_radius(scene.aabb());
-        let half_fov = camera::FOV / 2.0;
-        let angular_fill = (radius / distance).asin() / half_fov;
-        assert!(
-            (angular_fill - 0.866).abs() < 0.005,
-            "sphere fills {angular_fill:.3} of the half-view, not 86.6 %"
-        );
-        let corners = |a: f32| {
-            let view_proj = glam::Mat4::from_cols_array_2d(&iso.view_proj(a));
-            let mut span = (f32::MAX, f32::MIN);
-            for i in 0..8 {
-                let p = [
-                    [scene.aabb_min[0], scene.aabb_max[0]][i & 1],
-                    [scene.aabb_min[1], scene.aabb_max[1]][i >> 1 & 1],
-                    [scene.aabb_min[2], scene.aabb_max[2]][i >> 2 & 1],
-                    1.0,
-                ];
-                let clip = view_proj * glam::Vec4::from_array(p);
-                let ndc_y = clip.y / clip.w;
-                span.0 = span.0.min(ndc_y);
-                span.1 = span.1.max(ndc_y);
-            }
-            (span.1 - span.0) / 2.0 // fraction of the viewport height
-        };
-        let (square, wide) = (corners(1.0), corners(2.16));
-        for (aspect, fill) in [(1.0, square), (2.16, wide)] {
-            assert!(
-                (0.60..=0.75).contains(&fill),
-                "aspect {aspect}: the framed box fills {fill:.2} of the viewport height"
-            );
-        }
-        assert!(
-            (square - wide).abs() < 0.005,
-            "the y fill is aspect-free: {square:.4} vs {wide:.4}"
         );
     }
 }

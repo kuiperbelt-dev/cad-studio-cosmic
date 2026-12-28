@@ -213,6 +213,3 @@ fn from_number(weight: u16) -> Weight {
         _ => Weight::Black,
     }
 }
-
-#[cfg(test)]
-mod tests {}

@@ -142,6 +142,3 @@ fn push_link(p0: [f32; 3], p1: [f32; 3], radius: f32, color: [f32; 4], out: &mut
     });
     super::grid::box_faces(&corners, color, out);
 }
-
-#[cfg(test)]
-mod tests {}

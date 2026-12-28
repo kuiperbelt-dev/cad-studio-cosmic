@@ -196,6 +196,3 @@ pub fn view_shortcuts<Message: 'static>() -> Element<'static, Message> {
     }
     window_body(column)
 }
-
-#[cfg(test)]
-mod tests {}

@@ -265,6 +265,3 @@ fn chevron_box<'a, M: 'a>() -> Element<'a, M> {
     .class(surface::fill(Tone::Quaternary, BOX_FILL, Corner::Xs, None))
     .into()
 }
-
-#[cfg(test)]
-mod tests {}

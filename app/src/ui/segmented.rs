@@ -276,6 +276,3 @@ pub fn segmented<M: Clone + 'static>(
         }))
         .into()
 }
-
-#[cfg(test)]
-mod tests {}

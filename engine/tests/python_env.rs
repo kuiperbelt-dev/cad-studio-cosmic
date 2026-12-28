@@ -249,6 +249,9 @@ async fn install_uv_path_reaches_verified_ready() {
             .iter()
             .any(|argv| argv.windows(3).any(|w| w == ["venv", "--python", "3.12"]))
     );
+    let asked = seen.lock().unwrap();
+    assert!(asked.iter().flatten().any(|arg| arg == "build123d<0.14"));
+    assert!(!env::is_supported_build123d("0.14.0"));
     set_shared_versions(None);
 }
 

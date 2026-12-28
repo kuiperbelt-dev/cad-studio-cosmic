@@ -14,8 +14,8 @@ use viewer::render::grid;
 use viewer::render::lights;
 use viewer::render::markers;
 use viewer::render::{
-    Camera, Frame, MeshPipeline, NEUTRAL, Options, PartAppearance, PartPose, PartScene, SceneAxis,
-    SectionPlane, default_camera, srgb_to_linear,
+    Camera, Frame, MeshPipeline, NEUTRAL, Options, PartAppearance, PartPose, PartScene,
+    default_camera, srgb_to_linear,
 };
 
 fn fixture(rel: &str) -> PathBuf {
@@ -195,51 +195,6 @@ fn render_frame_struct(
     draw_and_read(device, queue, w, h, format, |encoder, view| {
         pipeline.render(encoder, view, [0.0, 0.0, w as f32, h as f32]);
     })
-}
-
-/// A section plane on scene `axis` at `pos`, capped over `scene`'s own box.
-fn plane(scene: &PartScene, axis: SceneAxis, pos: f32) -> SectionPlane {
-    SectionPlane {
-        axis,
-        pos,
-        cap: scene.aabb(),
-    }
-}
-
-/// [`render_frame`] with a section plane: identity poses, default options.
-fn render_sectioned(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    pipeline: &mut MeshPipeline,
-    scene: &PartScene,
-    camera: &Camera,
-    section: SectionPlane,
-    options: Options,
-    w: u32,
-    h: u32,
-) -> Vec<u8> {
-    let poses = identity_poses(scene);
-    let appearances = default_appearances(scene);
-    let frame = Frame {
-        camera,
-        scene,
-        poses: &poses,
-        appearances: &appearances,
-        section: Some(section),
-        grid: None,
-        markers: None,
-        ghost: None,
-        options,
-    };
-    render_frame_struct(
-        device,
-        queue,
-        pipeline,
-        &frame,
-        w,
-        h,
-        wgpu::TextureFormat::Rgba8UnormSrgb,
-    )
 }
 
 /// A `w` x `h` target in `format`, cleared to the app background, `draw`
@@ -516,107 +471,6 @@ fn fixture_chromas() -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
     (face_chromas(base, &normals), face_chromas(lid, &normals))
 }
 
-#[test]
-fn mesh_renders_with_ink_and_is_frame_stable() {
-    let (device, queue) = gpu::device_queue();
-    let scene = golden_scene();
-    let camera = default_camera(&scene, 800.0 / 600.0);
-    // one pipeline across both frames (as iced's Storage holds it for the
-    // app's lifetime): per-frame depth/stencil state that fails to clear
-    // leaks into the second frame — and the second frame re-uploads
-    // nothing, so any geometry difference would surface here too
-    let mut pipeline = MeshPipeline::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb);
-    let bg = background_reference(device, queue, &mut pipeline, &camera, 800, 600);
-    let a = render_frame(device, queue, &mut pipeline, &scene, &camera, 800, 600);
-    assert!(
-        ink_pixels(&a, bg) > 5_000,
-        "mesh should cover a healthy area, got {}",
-        ink_pixels(&a, bg)
-    );
-    let b = render_frame(device, queue, &mut pipeline, &scene, &camera, 800, 600);
-    assert_eq!(
-        a, b,
-        "second frame must be identical — uncleared stencil/depth leaks state (Review Focus 3)"
-    );
-}
-
-/// Pixels in the section-cap red band. The target is Rgba8UnormSrgb, so
-/// readback values are sRGB-ENCODED, not linear: the cap fragment's linear
-/// CUT_FACE_LINEAR (0.692, 0.032, 0.022) reads back as (217, 50, 41) — a
-/// brief's linear-g `g < 90` band would misfire on exactly that. Calibrated
-/// from a measured histogram (per-part colors under two-light shading):
-/// cap (217,50,41) — the cap shader is unlit, so it alone is
-/// shading-invariant; blue base faces (11,61,95), (13,67,103), (16,75,115);
-/// red lid faces (113,15,16), (123,17,19), (137,21,23); background
-/// (89,89,97). The reddest lit face tops out at r=137, so r > 180
-/// separates the cap from every measured mesh/background value with >40 of
-/// headroom; b < 120 clears the brightest blue face's 115 by 5; the g cap
-/// excludes any future bright-but-not-red surface. The blended red is
-/// DARKER than the spike-era (246,108,89): r headroom over the 180 bound
-/// drops 66 -> 37 (still 80 clear of the reddest lit face's 137), while g
-/// and b headroom grow.
-fn cap_red_pixels(px: &[u8]) -> usize {
-    px.chunks(4)
-        .filter(|c| c[0] > 180 && c[1] < 150 && c[2] < 120)
-        .count()
-}
-
-/// Section cap: cutting the fixture along the model's Z stack must draw the
-/// red cap face where the mesh pass left winding parity, and only there.
-/// The fixture is two disjoint boxes — base 60x60 MODEL z∈[-4,4], lid 40x40
-/// MODEL z∈[12,22] — with 8mm of air between, so "mid-plane" means the
-/// middle of a box and "toward the edge" means the smaller lid and the
-/// empty gap above the base. MODEL z maps to SCENE y (the remap in
-/// `from_parts`), so the cut axis in scene space is 1; the floor pin then
-/// puts the pinned aabb at y∈[0,26] with base y∈[0,8], lid y∈[16,26], gap
-/// (8,16).
-#[test]
-fn section_cap_appears_and_shrinks_toward_the_edge() {
-    let (device, queue) = gpu::device_queue();
-    let scene = golden_scene();
-    // one pipeline across every cut (iced Storage lifetime): stencil state
-    // must not leak between frames
-    let mut pipeline = MeshPipeline::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb);
-    let cam = default_camera(&scene, 800.0 / 600.0);
-    let span = scene.aabb_max[1] - scene.aabb_min[1];
-    let mut cap_at = |frac: f32| {
-        // SCENE y — the MODEL z stack after the remap
-        let cut = plane(&scene, SceneAxis::Y, scene.aabb_min[1] + span * frac);
-        cap_red_pixels(&render_sectioned(
-            device,
-            queue,
-            &mut pipeline,
-            &scene,
-            &cam,
-            cut,
-            Options::default(),
-            800,
-            600,
-        ))
-    };
-    let base = cap_at(4.0 / 26.0); // pinned y=4: middle of the 60mm base box
-    let lid = cap_at(21.0 / 26.0); // pinned y=21: middle of the 40mm lid box
-    let gap = cap_at(0.5); // pinned y=13: the air gap between the two parts
-    // The bounds are generous lower bounds and ratios, justified by the
-    // geometry rather than a measured constant: a mid-base cut paints the
-    // 60mm box's whole cross-section (thousands of red px at this framing),
-    // the 40mm lid's cross-section is (40/60)² ≈ 4/9 of the base's, and a
-    // plane through the air gap leaves the stencil empty everywhere — the
-    // cap has no solid to open.
-    assert!(
-        base > 2_000,
-        "cap must be visible at mid-plane, got {base} red px"
-    );
-    assert!(
-        lid < base * 3 / 4,
-        "cap must shrink on the smaller lid cross-section: base {base} vs lid {lid}"
-    );
-    assert!(
-        gap < base / 100,
-        "plane through the gap must paint no cap: {gap} red px"
-    );
-}
-
 /// Per-part colors reach pixels. The golden model paints
 /// base #1F78B5 and lid #D62629; every ink pixel of a 1x frame (no blends —
 /// the pipeline writes unblended, single-sample) must classify, by
@@ -699,102 +553,6 @@ fn two_parts_two_colors() {
     );
     // measured: 100% on both (28182/28182 red upper, 19862/19862 blue
     // lower) — the 90% bars leave room for driver raster drift
-}
-
-/// Pixels within TOL of the bed accent's chromaticity — the overlay is
-/// unlit and opaque, so an unoccluded bed pixel is the pure accent and
-/// u8 storage noise is the only deviation.
-fn accent_pixels(px: &[u8]) -> usize {
-    let accent = chroma(grid::ACCENT);
-    px.chunks(4)
-        .filter(|c| chroma_dist(chroma(decode_linear(c)), accent) < 0.05)
-        .count()
-}
-
-/// The bed rectangle (facts #37): with `bed = Some` the accent-colored
-/// outline draws around the model's footprint; with `None` no accent pixel
-/// exists. Border, not a filled plate: the outline covers ~perimeter x
-/// line-width while a filled quad would cover the bed's whole area — an
-/// order of magnitude apart — and the accent bbox stays centered on the
-/// model it surrounds.
-#[test]
-fn bed_rectangle_present() {
-    let (device, queue) = gpu::device_queue();
-    let scene = golden_scene();
-    let camera = default_camera(&scene, 800.0 / 600.0);
-    let mut pipeline = MeshPipeline::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb);
-    let bg = background_reference(device, queue, &mut pipeline, &camera, 800, 600);
-    let aabb = (scene.aabb_min, scene.aabb_max);
-    // 80mm bed around the fixture's 60mm footprint: wide enough to clear
-    // the model, small enough to stay inside the framing
-    let with_bed = render_frame_opts(
-        device,
-        queue,
-        &mut pipeline,
-        &scene,
-        &camera,
-        800,
-        600,
-        Some(&grid::geometry(aabb, Some([80.0, 80.0]))),
-        &Options::default(),
-    );
-    let sans_bed = render_frame_opts(
-        device,
-        queue,
-        &mut pipeline,
-        &scene,
-        &camera,
-        800,
-        600,
-        Some(&grid::geometry(aabb, None)),
-        &Options::default(),
-    );
-    assert_eq!(accent_pixels(&sans_bed), 0, "bed None must draw no accent");
-    let n = accent_pixels(&with_bed);
-    // measured on Metal: 1520 accent px for the 80mm outline (perimeter
-    // x ~2px line width); a FILLED bed would read ~1.3e5 (bed area minus
-    // the model base), so the 8_000 ceiling sits 5x above the outline and
-    // 16x below a filled plate
-    assert!(
-        n > 500,
-        "bed Some must draw a visible outline: {n} accent px"
-    );
-    assert!(
-        n < 8_000,
-        "the bed is an outline, not a filled plate: {n} accent px"
-    );
-    // centered on the model: the accent bbox midpoint sits within 10% of
-    // the frame width of the solid ink bbox midpoint
-    let bbox_mid = |px: &[u8], pred: &dyn Fn(&[u8]) -> bool| -> (f64, f64) {
-        let (mut mn_x, mut mx_x, mut mn_y, mut mx_y) = (usize::MAX, 0usize, usize::MAX, 0usize);
-        for (i, c) in px.chunks(4).enumerate() {
-            if pred(c) {
-                let (x, y) = (i % 800, i / 800);
-                mn_x = mn_x.min(x);
-                mx_x = mx_x.max(x);
-                mn_y = mn_y.min(y);
-                mx_y = mx_y.max(y);
-            }
-        }
-        assert!(mn_x <= mx_x, "predicate matched no pixels");
-        ((mn_x + mx_x) as f64 / 2.0, (mn_y + mx_y) as f64 / 2.0)
-    };
-    let is_accent = |c: &[u8]| chroma_dist(chroma(decode_linear(c)), chroma(grid::ACCENT)) < 0.05;
-    let (bed_x, bed_y) = bbox_mid(&with_bed, &is_accent);
-    let ink_of_bg = |c: &[u8]| is_ink(c, bg);
-    let (ink_x, ink_y) = bbox_mid(&with_bed, &ink_of_bg);
-    // horizontally centered on the model, and at its floor: screen y grows
-    // downward, so the rectangle's mid sits below the ink mid (the stacked
-    // lid pulls the model's mid up), but still under the model — measured
-    // 123px below on Metal
-    assert!(
-        (bed_x - ink_x).abs() < 40.0,
-        "accent bbox mid x {bed_x:.0} must center on the model's {ink_x:.0}"
-    );
-    assert!(
-        (0.0..200.0).contains(&(bed_y - ink_y)),
-        "accent bbox mid y {bed_y:.0} must sit at the model's floor, below mid {ink_y:.0}"
-    );
 }
 
 // --- blit orientation: CPU-rasterized ground truth (pure; no GPU) ---

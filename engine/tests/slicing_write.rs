@@ -506,6 +506,16 @@ fn the_tower_keeps_off_the_excluded_area() {
         json!({}),
     );
     assert_eq!(at, [25.0, 42.0]);
+
+    // a part ends 1 mm short of the usual corner, the brim reaches 3 mm out
+    let slab = |x0: f32, x1: f32, color| Part {
+        name: "p".into(),
+        positions: vec![[x0, -36.0, 0.0], [x1, -36.0, 0.0], [x1, -30.0, 20.0]],
+        triangle_colors: vec![color],
+    };
+    let parts = vec![slab(-96.0, -88.0, RED), slab(-84.0, -76.0, BLUE)];
+    let [x, y] = tower_at(parts, json!({}), json!({}));
+    assert!(x - 3.0 >= 24.0 || y - 3.0 >= 20.0, "{x} {y}");
 }
 
 /// An OrcaSlicer target whose filament has `variants` values where Orca keeps

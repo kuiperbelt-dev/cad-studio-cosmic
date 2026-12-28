@@ -454,3 +454,48 @@ async fn a_stopped_turn_leaves_the_script_unchanged() {
         std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
     }
 }
+
+/// The 1 s auto-run starts its turn
+/// DRIVER-side — busy must cover a queue-started turn exactly like a
+/// handle-issued send (upstream sendNextQueued → send sets
+/// activity = .working, Project.swift:302-306 → 203).
+#[tokio::test]
+async fn set_parameter_refused_busy_during_auto_run_turn() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    let scenario = scenario_dir(&["scenarios/pong.jsonl"]);
+    std::fs::write(scenario.join("2.jsonl"), parked_tool_use()).unwrap();
+    // SAFETY: agent-fake env holds this suite's ENV_LOCK.
+    unsafe {
+        std::env::set_var("CAD_TEST_CLAUDE", fake_agent());
+        std::env::set_var("CAD_FAKE_SCENARIO", scenario);
+        std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
+    }
+    let (mut bridge, mut messages) =
+        Bridge::with_interpreter(fake_python()).launch(Settings::default(), root.clone());
+    bridge.mark_python_ready_for_test();
+    bridge.enqueue("first".into(), Vec::new()).unwrap();
+    bridge.enqueue("second".into(), Vec::new()).unwrap(); // queues → auto-runs
+    // the second TurnStarted is the AUTO-RUN path's start
+    run_until(
+        &mut messages,
+        |m| matches!(m, Message::TurnStarted { prompt, .. } if prompt == "second"),
+    )
+    .await;
+    // a tool row open in the parked turn: the turn is indisputably running
+    run_until(&mut messages, |m| {
+        matches!(m, Message::Event(EngineEvent::ToolStarted { .. }))
+    })
+    .await;
+    assert_eq!(bridge.set_parameter("wall", 3.0), Err(BuildRefusal::Busy));
+    bridge.cancel(); // end the parked turn within the test's bounds
+    run_until(&mut messages, |m| {
+        matches!(m, Message::Event(EngineEvent::TurnFinished(_)))
+    })
+    .await;
+    unsafe {
+        std::env::remove_var("CAD_FAKE_SCENARIO");
+        std::env::remove_var("CAD_TEST_CLAUDE");
+        std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
+    }
+}

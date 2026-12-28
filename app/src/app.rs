@@ -2846,13 +2846,6 @@ mod tests {
     }
 }
 
-/// The grouping identity law: the app id, the icon lookups (sheets'
-/// APP_ICON), and the desktop file's StartupWMClass/Icon must all be the
-/// same string or COSMIC window grouping breaks silently. tests/ cannot
-/// reach cosmic's types, so the pin lives here.
-#[cfg(test)]
-mod packaging_identity {}
-
 /// The shell's behaviors driven through `update` on a headless app: a
 /// default `Core`, a temp settings file and cosmic-config dir, and the
 /// welcome window registered under a fresh id.
@@ -3134,8 +3127,11 @@ mod shell_behavior {
         key(&mut f.app, ids[0], Named::Escape);
         assert_eq!(f.app.close_asked, None);
 
+        f.app.core.set_main_window_id(Some(ids[1]));
         let _ = f.app.update(Message::CloseWindow(ids[1]));
         assert_eq!(f.app.close_asked, None, "an idle one just closes");
+        // the toolkit exits once the main window is gone
+        assert_ne!(f.app.core.main_window_id(), Some(ids[1]));
     }
 
     #[tokio::test]

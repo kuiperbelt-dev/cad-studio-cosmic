@@ -339,6 +339,3 @@ impl Settings {
 pub fn settings_path() -> PathBuf {
     crate::storage::config_dir().join("settings.json")
 }
-
-#[cfg(test)]
-mod tests {}

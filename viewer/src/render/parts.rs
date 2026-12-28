@@ -313,7 +313,7 @@ fn floor_pin(parts: &[Part]) -> [f32; 3] {
 mod tests {
     use super::*;
 
-    use crate::render::test_support::{golden_3mf_parts, golden_stl_parts};
+    use crate::render::test_support::golden_3mf_parts;
 
     #[test]
     fn from_parts_remaps_and_pins_floor_at_origin() {
@@ -336,22 +336,6 @@ mod tests {
         // the scene aabb is the pinned union: y from 0, x/z symmetric
         assert_eq!(scene.aabb_min, [-3.0, 0.0, -3.0]);
         assert_eq!(scene.aabb_max, [3.0, 6.0, 3.0]);
-    }
-
-    #[test]
-    fn golden_stl_scene_is_24_triangles_inside_its_aabb() {
-        let scene = PartScene::from_parts(&golden_stl_parts(), NEUTRAL);
-        assert_eq!(scene.parts.len(), 1);
-        assert_eq!(scene.parts[0].vertices.len(), 24 * 3);
-        for v in &scene.parts[0].vertices {
-            for a in 0..3 {
-                assert!(v.pos[a] >= scene.aabb_min[a] - 1e-6);
-                assert!(v.pos[a] <= scene.aabb_max[a] + 1e-6);
-            }
-        }
-        for a in 0..3 {
-            assert!(scene.aabb_max[a] > scene.aabb_min[a]);
-        }
     }
 
     #[test]

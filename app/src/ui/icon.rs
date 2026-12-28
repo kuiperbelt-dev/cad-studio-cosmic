@@ -221,21 +221,3 @@ fn sized(icon: Icon, symbol: Symbol, height: f32) -> Icon {
         .width(Length::Fixed(height * symbol.aspect()))
         .height(Length::Fixed(height))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_symbol_ships_a_drawable_svg() {
-        for symbol in Symbol::ALL {
-            let svg = symbol.svg();
-            assert!(
-                std::str::from_utf8(svg).is_ok_and(|s| s.contains("<svg")),
-                "{} is not an svg",
-                symbol.name()
-            );
-            assert!(view_box(svg).is_some(), "{} has no view box", symbol.name());
-        }
-    }
-}

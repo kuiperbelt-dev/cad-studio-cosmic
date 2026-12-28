@@ -40,8 +40,12 @@ jobs:
           version=$(cargo pkgid -p app | sed 's/.*[@#]//')
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != crate version $version"; exit 1; }
 
-      - name: App test suite
-        run: cargo test -p app
+      # The viewer's drawing tests need a graphics adapter, which the runner
+      # lacks; its drawing-file check does not.
+      - name: Test suite
+        run: |
+          cargo test -p app -p engine
+          cargo test -p viewer --test svg_check
 
       - name: Tools
         run: |

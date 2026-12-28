@@ -10,10 +10,7 @@
 //! processes and hold separate contexts; within one binary there is exactly
 //! one.
 
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::OnceLock;
 
 /// Instance, adapter, device and queue created together, surfaceless.
 pub struct GpuContext {
@@ -25,9 +22,6 @@ pub struct GpuContext {
 
 /// The one context per process (see the module docs).
 static CONTEXT: OnceLock<GpuContext> = OnceLock::new();
-
-/// Constructions of the suite context this process has begun.
-static CREATIONS: AtomicUsize = AtomicUsize::new(0);
 
 async fn create() -> GpuContext {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
@@ -64,10 +58,7 @@ async fn create() -> GpuContext {
 /// The shared headless context, created on first use. Creation failure
 /// panics with the underlying error — loud, never a hang.
 pub fn context() -> &'static GpuContext {
-    CONTEXT.get_or_init(|| {
-        CREATIONS.fetch_add(1, Ordering::SeqCst);
-        pollster::block_on(create())
-    })
+    CONTEXT.get_or_init(|| pollster::block_on(create()))
 }
 
 /// The shared context's device and queue: the pair every GPU test drives
@@ -76,6 +67,3 @@ pub fn device_queue() -> (&'static wgpu::Device, &'static wgpu::Queue) {
     let ctx = context();
     (&ctx.device, &ctx.queue)
 }
-
-#[cfg(test)]
-mod tests {}

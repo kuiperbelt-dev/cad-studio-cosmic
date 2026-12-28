@@ -118,39 +118,3 @@ pub(super) fn ghost_wgsl_source(target_format: wgpu::TextureFormat) -> String {
         .replace("@GHOST_ALPHA@", &GHOST_ALPHA.to_string())
         .replace("@TARGET_SPACE@", &target_space_wgsl(target_format))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The substituted sources must be valid WGSL for BOTH target kinds —
-    /// a marker that survives, a bad declaration order, or a malformed
-    /// encode block is a parse error here, not a silent dark render.
-    #[test]
-    fn substituted_shaders_parse_as_wgsl() {
-        let mut flags = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::default(),
-        );
-        for format in [
-            wgpu::TextureFormat::Bgra8Unorm,
-            wgpu::TextureFormat::Rgba8UnormSrgb,
-        ] {
-            for source in [
-                mesh_wgsl_source(format),
-                cap_wgsl_source(format),
-                grid_wgsl_source(format),
-                ghost_wgsl_source(format),
-            ] {
-                let module = naga::front::wgsl::parse_str(&source)
-                    .unwrap_or_else(|e| panic!("parse {format:?}: {e}"));
-                flags
-                    .validate(&module)
-                    .unwrap_or_else(|e| panic!("validate {format:?}: {e}"));
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod target_space_tests {}

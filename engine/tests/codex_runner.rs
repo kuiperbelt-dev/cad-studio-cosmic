@@ -100,34 +100,6 @@ fn tool<'a>(events: &'a [EngineEvent], id: &str) -> &'a EngineEvent {
         .unwrap_or_else(|| panic!("no ToolStarted for {id}: {events:?}"))
 }
 
-/// The argv of dump line `n` (0-based) of an argv dump file.
-fn argv_of(dump: &Path, n: usize) -> Vec<String> {
-    let lines: Vec<String> = std::fs::read_to_string(dump)
-        .unwrap()
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(str::to_string)
-        .collect();
-    let invocation: serde_json::Value = serde_json::from_str(
-        lines
-            .get(n)
-            .unwrap_or_else(|| panic!("dump line {n}: {lines:?}")),
-    )
-    .unwrap();
-    invocation["argv"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap().to_string())
-        .collect()
-}
-
-/// `argv` contains `flag` followed immediately by `value`.
-fn has_pair(argv: &[String], flag: &str, value: &str) -> bool {
-    argv.windows(2)
-        .any(|pair| pair[0] == flag && pair[1] == value)
-}
-
 fn codex_settings() -> Settings {
     Settings {
         agent_engine: "codex".into(),

@@ -264,5 +264,8 @@ mod tests {
         );
         let overdue = metadata(200_000, Duration::from_secs(9 * 3600));
         assert_eq!(due_in(&overdue, now, &policy), Some(Duration::ZERO));
+        // a small chat never costs a request of its own
+        let small = metadata(149_999, Duration::from_secs(9 * 3600));
+        assert_eq!(due_in(&small, now, &policy), None);
     }
 }

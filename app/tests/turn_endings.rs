@@ -5,7 +5,7 @@ use app::bridge::{Bridge, Message};
 use cosmic::iced::futures::StreamExt;
 use cosmic::iced::futures::channel::mpsc::UnboundedReceiver;
 use engine::agent::session::EngineEvent;
-use engine::project::store::{self, load_chat};
+use engine::project::store::{self, Action, load_chat};
 use engine::project::{turn_backup, versions};
 use engine::settings::Settings;
 use std::path::{Path, PathBuf};
@@ -217,6 +217,9 @@ async fn a_failed_build_leaves_the_last_part_that_worked_in_output() {
     until(&mut messages, built).await;
     assert_eq!(std::fs::read(root.join("output/model.3mf")).unwrap(), part);
 
+    let row = load_chat(&root).unwrap().pop().unwrap();
+    assert_eq!(row.action, Some(Action::AskClaudeToFix));
+
     // the error belongs to this script and to no other
     std::fs::write(root.join("model.py"), "edited\n").unwrap();
     assert_eq!(bridge.check_not_built(), Some(1));
@@ -278,6 +281,29 @@ async fn a_turn_without_a_copy_does_not_put_an_older_one_back() {
     assert_eq!(script(&root).as_deref(), Some("half again\n"));
     let text = bridge.activity().text();
     assert!(text.contains("couldn’t be put back"), "{text}");
+}
+
+#[tokio::test]
+async fn stop_keeps_what_was_in_output_when_the_turn_built_nothing() {
+    let _guard = ENV_LOCK.lock().await;
+    let root = project();
+    let (bridge, mut messages) = with_a_version(&root).await;
+    // saved by the person, and a part no version has
+    std::fs::write(root.join("output/my print.3mf"), "mine").unwrap();
+    std::fs::write(root.join("output/model.stl"), "newer part").unwrap();
+    bridge.enqueue("what is this?".into(), vec![]).unwrap();
+    until(&mut messages, tool).await;
+    std::fs::write(root.join("output/saved meanwhile.3mf"), "also mine").unwrap();
+    bridge.cancel();
+    until(&mut messages, finished).await;
+    for (name, content) in [
+        ("my print.3mf", "mine"),
+        ("model.stl", "newer part"),
+        ("saved meanwhile.3mf", "also mine"),
+    ] {
+        let now = std::fs::read_to_string(root.join("output").join(name)).unwrap();
+        assert_eq!(now, content);
+    }
 }
 
 #[tokio::test]

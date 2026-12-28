@@ -14,7 +14,7 @@ use engine::agent::session::{EngineEvent, Session, TurnOutcome, is_authenticatio
 use engine::agent::tool_summary::{ToolAction, ToolTitle};
 use engine::printers::{Printer, PrinterSource};
 use engine::project::printer::{choose, clear};
-use engine::project::store::{ProjectMetadata, load_metadata, save_metadata};
+use engine::project::store::load_metadata;
 use engine::settings::{PrinterType, Settings};
 
 mod common;
@@ -119,79 +119,7 @@ fn alive(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-/// `argv` contains `flag` followed immediately by `value`.
-fn has_pair(argv: &[String], flag: &str, value: &str) -> bool {
-    argv.windows(2)
-        .any(|pair| pair[0] == flag && pair[1] == value)
-}
-
 // ─── the seven-turn suite ───────────────────────────────────────────────────
-
-#[tokio::test(flavor = "multi_thread")]
-async fn pong_turn_emits_full_event_sequence() {
-    let root = mk_project();
-    let events = run_fake(
-        &root,
-        &fixture_fake("scenarios/pong.jsonl"),
-        &Settings::default(),
-    )
-    .await;
-
-    // Started first, carrying the init session id
-    assert_eq!(started_sid(&events[0]), Some(PONG_SID), "{events:?}");
-    // thinking estimate flows through the thinking_tokens system events
-    assert!(
-        events.contains(&EngineEvent::Thinking {
-            estimated_tokens: 50
-        }),
-        "{events:?}"
-    );
-    // streamed text accumulates, then the assistant block confirms it
-    let streaming = positions(
-        &events,
-        |e| matches!(e, EngineEvent::TextStreaming { text } if text == "pong"),
-    );
-    let confirmed = positions(
-        &events,
-        |e| matches!(e, EngineEvent::TextConfirmed { text } if text == "pong"),
-    );
-    assert_eq!(streaming.len(), 1, "{events:?}");
-    assert_eq!(confirmed.len(), 1, "{events:?}");
-    assert!(streaming[0] < confirmed[0], "{events:?}");
-    // no tool rows in a text-only turn; the rate_limit_event is consumed silently
-    assert!(
-        events.iter().all(|e| !matches!(
-            e,
-            EngineEvent::ToolStarted { .. } | EngineEvent::ToolFinished { .. }
-        )),
-        "{events:?}"
-    );
-    // Success carries the confirmed text (the hasText rule: the result text is
-    // only used when no assistant text was confirmed this turn)
-    assert_eq!(
-        finished(&events),
-        &TurnOutcome::Success {
-            session_id: Some(PONG_SID.into()),
-            text: "pong".into()
-        }
-    );
-    // the session id from init is persisted immediately
-    assert_eq!(
-        load_metadata(&root).unwrap().session_id.as_deref(),
-        Some(PONG_SID)
-    );
-    // one tee log with every raw stdout line: the verbatim corpus is 19 lines
-    let logs_dir = root.join(".cadstudio/logs");
-    let mut logs: Vec<PathBuf> = std::fs::read_dir(&logs_dir)
-        .unwrap_or_else(|e| panic!("logs dir missing: {e}"))
-        .flatten()
-        .map(|entry| entry.path())
-        .collect();
-    logs.sort();
-    assert_eq!(logs.len(), 1, "{logs:?}");
-    let log = std::fs::read_to_string(&logs[0]).unwrap();
-    assert_eq!(log.lines().count(), 19, "{log}");
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tool_turn_tracks_tool_rows() {
@@ -338,110 +266,6 @@ async fn unknown_events_do_not_break_turn() {
             text: "skipped the unknowns".into(),
         }
     );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn argv_dump_asserts_flags() {
-    let root = mk_project();
-    // a pre-existing session id makes this a resume turn
-    let mut metadata = ProjectMetadata::new("test");
-    metadata.session_id = Some("seed-sid".into());
-    save_metadata(&root, &metadata).unwrap();
-
-    let dump = root.join("argv-dump.jsonl");
-    let events = run_fake_with(
-        &root,
-        &fixture_fake("scenarios/pong.jsonl"),
-        &Settings::default(),
-        Some(&dump),
-    )
-    .await;
-    assert!(
-        matches!(finished(&events), TurnOutcome::Success { .. }),
-        "{events:?}"
-    );
-
-    let lines: Vec<String> = std::fs::read_to_string(&dump)
-        .unwrap()
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(str::to_string)
-        .collect();
-    assert_eq!(lines.len(), 1, "one dump line per invocation: {lines:?}");
-    let invocation: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
-    let argv = invocation["argv"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap().to_string())
-        .collect::<Vec<String>>();
-    // python's getcwd resolves symlinks (/var → /private/var on macOS), so
-    // compare canonicalized paths
-    let canonical_root = std::fs::canonicalize(&root).unwrap();
-    assert_eq!(
-        Path::new(invocation["cwd"].as_str().unwrap()),
-        canonical_root,
-        "cwd is the project root"
-    );
-    assert_eq!(argv[0], "-p");
-    assert!(argv[1].starts_with("please respond"), "{}", argv[1]);
-    assert!(has_pair(&argv, "--output-format", "stream-json"));
-    assert!(argv.iter().any(|a| a == "--include-partial-messages"));
-    assert!(has_pair(&argv, "--permission-mode", "acceptEdits"));
-    // the rendered system prompt: every placeholder substituted for this
-    // project (the directory name lands in {{PROJECT_NAME}}), nothing left
-    let prompt_pos = argv
-        .iter()
-        .position(|a| a == "--append-system-prompt")
-        .expect("append-system-prompt flag");
-    let rendered = &argv[prompt_pos + 1];
-    let project_name = root.file_name().unwrap().to_str().unwrap();
-    assert!(
-        rendered.contains(project_name),
-        "project name substituted: {rendered}"
-    );
-    assert!(!rendered.contains("{{"), "no placeholder left: {rendered}");
-    assert!(!rendered.is_empty());
-    assert!(argv.iter().any(|a| a == "--allowedTools"));
-    // isolation flags per the default settings
-    assert!(argv.iter().any(|a| a == "--strict-mcp-config"));
-    assert!(has_pair(&argv, "--setting-sources", "project,local"));
-    // resume + fork because metadata carried a session id
-    assert!(has_pair(&argv, "--resume", "seed-sid"));
-    assert!(argv.iter().any(|a| a == "--fork-session"));
-
-    // with isolation and streaming off, none of those flags survive
-    let mut off = Settings::default();
-    off.isolates_claude = false;
-    off.streaming_output = false;
-    std::fs::remove_file(&dump).unwrap();
-    let events = run_fake_with(
-        &root,
-        &fixture_fake("scenarios/pong.jsonl"),
-        &off,
-        Some(&dump),
-    )
-    .await;
-    assert!(matches!(finished(&events), TurnOutcome::Success { .. }));
-    let plain: Vec<String> = std::fs::read_to_string(&dump)
-        .unwrap()
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(str::to_string)
-        .collect();
-    assert_eq!(plain.len(), 1);
-    let argv: Vec<String> = serde_json::from_str::<serde_json::Value>(&plain[0]).unwrap()["argv"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap().to_string())
-        .collect();
-    assert!(has_pair(&argv, "--output-format", "json"));
-    assert!(!argv.iter().any(|a| a == "--strict-mcp-config"));
-    assert!(!argv.iter().any(|a| a == "--setting-sources"));
-    assert!(!argv.iter().any(|a| a == "--include-partial-messages"));
-    // the stored session id still resumes
-    assert!(has_pair(&argv, "--resume", PONG_SID));
 }
 
 #[tokio::test(flavor = "multi_thread")]

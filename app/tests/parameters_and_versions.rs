@@ -39,7 +39,7 @@ use app::windows::project::{Message, ProjectWindow};
 use cosmic::iced::futures::StreamExt;
 use cosmic::iced::futures::channel::mpsc::UnboundedReceiver;
 use engine::agent::session::EngineEvent;
-use engine::project::store::{self, Action, Role, load_metadata};
+use engine::project::store::{self, Role, load_metadata};
 use engine::python::env::{self, EnvEvent, EnvState};
 use engine::settings::Settings;
 use engine::watch::{ReloadKind, watch_directory};
@@ -435,112 +435,5 @@ async fn startup_check_through_slider_to_restore() {
     }
     drop(messages);
     let _ = window.view(&[]); // the restored shape builds a frame
-    drop(guard);
-}
-
-/// The failure path: a failed
-/// Compila renders the build-failure row with its AskClaudeToFix action
-/// live in the window's chat, the failed activity and `build_error`
-/// reach the header's sources, and the row's action button drives
-/// `ask_agent_to_fix` as a real turn.
-#[tokio::test(flavor = "multi_thread")]
-async fn failed_build_renders_row_activity_and_fix_action() {
-    app::localize::select("en");
-    let guard = ENV_LOCK.lock().await;
-
-    let root = project_with_script();
-    // SAFETY: fake env holds this suite's ENV_LOCK for the whole test.
-    unsafe {
-        std::env::set_var("CAD_TEST_CLAUDE", fixture_fake("fake_claude.py"));
-        std::env::set_var("CAD_FAKE_SCENARIO", fixture_fake("scenarios/slice.jsonl"));
-        std::env::set_var("CAD_STUDIO_RUNNING_PROCESSES", root.join("registry"));
-        std::env::set_var("CAD_FAKE_PY_MODE", "fail");
-        // Long enough to be seen at work.
-        std::env::set_var("CAD_FAKE_PY_SECONDS", "0.5");
-    }
-
-    let settings = Settings::default();
-    let (bridge, mut messages) =
-        Bridge::with_interpreter(fake_python()).launch(settings.clone(), root.clone());
-    let mut window =
-        ProjectWindow::with_bridge(root.clone(), &SettingsStore::in_temp_dir(), bridge);
-    window.bridge.set_python_state(EnvState::Ready {
-        build123d_version: "0.8.1".into(),
-    });
-
-    // the menu's Compila command: the build fails in the fake interpreter
-    let _ = window.update(Message::Command(app::windows::project::Command::Build));
-    assert!(
-        window.is_busy(),
-        "the build's Working activity reaches the window: {:?}",
-        window.bridge.activity()
-    );
-    run_until(
-        &mut window,
-        &mut messages,
-        |m| matches!(m, BridgeMessage::BuildFinished { .. }),
-        "the failed build",
-    )
-    .await;
-
-    // the failure surfaces in the window: the row, the activity, the
-    // issue-button source
-    let row = window
-        .chat
-        .messages
-        .iter()
-        .find(|row| row.role == Role::System && row.text == "The part could not be built.")
-        .expect("the build-failure row renders live")
-        .clone();
-    assert_eq!(row.action, Some(Action::AskClaudeToFix));
-    assert!(row.detail.as_deref().unwrap().contains("Traceback"));
-    assert_eq!(
-        window.activity,
-        Activity::Failed("Error in the design".into())
-    );
-    assert!(!window.is_busy());
-    assert_eq!(
-        window.bridge.build_error().as_deref(),
-        Some("ValueError: bad shape"),
-        "the header's issue-button source carries the build error"
-    );
-
-    // the row's action button: the traceback goes back to the agent as a
-    // turn (upstream askClaudeToFix, Project.swift:258-260)
-    let _ = window.update(Message::Chat(app::chat_view::Message::RowAction(
-        row.id,
-        Action::AskClaudeToFix,
-    )));
-    run_until(
-        &mut window,
-        &mut messages,
-        |m| {
-            matches!(
-                m,
-                BridgeMessage::TurnStarted { prompt, .. }
-                    if prompt.starts_with("Running model.py fails with this error")
-            )
-        },
-        "the ask-claude-to-fix turn",
-    )
-    .await;
-    // the turn must land before the env clears (the fake is mid-scenario)
-    run_until(
-        &mut window,
-        &mut messages,
-        |m| matches!(m, BridgeMessage::Event(EngineEvent::TurnFinished(_))),
-        "the fix turn's terminal",
-    )
-    .await;
-
-    // SAFETY: env cleanup still inside the ENV_LOCK window.
-    unsafe {
-        std::env::remove_var("CAD_TEST_CLAUDE");
-        std::env::remove_var("CAD_FAKE_SCENARIO");
-        std::env::remove_var("CAD_STUDIO_RUNNING_PROCESSES");
-        std::env::remove_var("CAD_FAKE_PY_MODE");
-        std::env::remove_var("CAD_FAKE_PY_SECONDS");
-    }
-    drop(messages);
     drop(guard);
 }

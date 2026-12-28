@@ -244,6 +244,3 @@ const TEXT_STYLES: [[fn(&cosmic::Theme) -> Style; 3]; 11] = [
     row!(9),
     row!(10),
 ];
-
-#[cfg(test)]
-mod tests {}

@@ -135,6 +135,3 @@ pub fn with_rail_ends<'a, M: 'a>(
         .width(width)
         .into()
 }
-
-#[cfg(test)]
-mod tests {}

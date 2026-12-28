@@ -136,6 +136,3 @@ pub fn shade(base: [f32; 3], normal: [f32; 3], to_eye: [f32; 3]) -> [f32; 3] {
 pub fn to_eye(yaw: f32, pitch: f32) -> [f32; 3] {
     super::camera::eye_dir(yaw, pitch).to_array()
 }
-
-#[cfg(test)]
-mod tests {}

@@ -387,6 +387,3 @@ const SWITCH_KNOB: f32 = SWITCH_HEIGHT - 2.0 * SWITCH_INSET;
 /// The off track against [`Tone::Quaternary`] (upstream's reads 32 levels
 /// under the form box).
 const SWITCH_OFF: f32 = 1.4;
-
-#[cfg(test)]
-mod tests {}

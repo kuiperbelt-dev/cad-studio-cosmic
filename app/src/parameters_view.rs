@@ -566,6 +566,3 @@ fn rich_text_element(span: Span<'_, String>) -> Element<'_, Message> {
         .wrapping(Wrapping::Word)
         .into()
 }
-
-#[cfg(test)]
-mod tests {}

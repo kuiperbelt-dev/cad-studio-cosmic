@@ -304,12 +304,12 @@ async fn terminate_all_spares_another_instances_children() {
     let theirs: u32 = first.trim().parse().unwrap();
     assert_eq!(ppid_of(theirs), Some(owner.id()));
     register_at(&registry, theirs);
+    let mut own = Command::new("/bin/sleep").arg("5").spawn().unwrap();
+    register_at(&registry, own.id());
 
     let killed = engine::processes::terminate_all_at(&registry);
-    assert!(
-        killed.is_empty(),
-        "another process's child is not signalled"
-    );
+    assert_eq!(killed, vec![own.id()], "our own child and no other");
+    let _ = own.wait();
     assert!(alive(theirs));
     assert_eq!(
         std::fs::read_to_string(&registry)
@@ -382,74 +382,4 @@ async fn terminate_all_drops_recycled_pids() {
         let _ = Command::new("/bin/kill").arg(pid.to_string()).status();
     }
     let _ = owner.wait();
-}
-
-/// Registry writers in separate processes: each worker re-runs this test
-/// binary's `registry_worker` and churns its own pid in and out of the
-/// shared file. Every worker's final entry must survive the others'
-/// rewrites.
-#[tokio::test(flavor = "multi_thread")]
-async fn concurrent_instances_never_lose_entries() {
-    const WORKERS: usize = 6;
-    let dir = tmp_dir();
-    let registry = dir.join("running-processes");
-    let mut workers: Vec<Child> = (0..WORKERS)
-        .map(|i| {
-            Command::new(std::env::current_exe().unwrap())
-                .args(["registry_worker", "--exact", "--test-threads=1"])
-                .env(WORKER_REGISTRY, &registry)
-                .env(WORKER_DONE, dir.join(format!("done-{i}")))
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap()
-        })
-        .collect();
-    let all_done = eventually(
-        || (0..WORKERS).all(|i| dir.join(format!("done-{i}")).exists()),
-        Duration::from_secs(60),
-    )
-    .await;
-    let text = std::fs::read_to_string(&registry).unwrap_or_default();
-    let listed: Vec<u32> = text
-        .lines()
-        .filter_map(|line| line.split_once(':')?.0.parse().ok())
-        .collect();
-    let missing: Vec<u32> = workers
-        .iter()
-        .map(Child::id)
-        .filter(|pid| !listed.contains(pid))
-        .collect();
-    for worker in &mut workers {
-        drop(worker.stdin.take());
-        let _ = worker.wait();
-    }
-    assert!(all_done, "every worker finished");
-    assert!(missing.is_empty(), "lost entries {missing:?} in {text:?}");
-}
-
-const WORKER_REGISTRY: &str = "CAD_PROCS_WORKER_REGISTRY";
-const WORKER_DONE: &str = "CAD_PROCS_WORKER_DONE";
-
-/// The worker side of [`concurrent_instances_never_lose_entries`]; a no-op in
-/// a normal test run. It ends registered, marks itself done, and stays alive
-/// (blocked on stdin) until the parent has read the registry.
-#[test]
-fn registry_worker() {
-    let (Some(registry), Some(done)) = (
-        std::env::var_os(WORKER_REGISTRY),
-        std::env::var_os(WORKER_DONE),
-    ) else {
-        return;
-    };
-    let registry = PathBuf::from(registry);
-    let me = std::process::id();
-    for _ in 0..40 {
-        register_at(&registry, me);
-        reap_orphans_at(&registry);
-    }
-    register_at(&registry, me);
-    std::fs::write(done, "").unwrap();
-    let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new());
 }

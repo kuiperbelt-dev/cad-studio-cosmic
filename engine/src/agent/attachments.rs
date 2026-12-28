@@ -56,6 +56,3 @@ pub fn copy_attachments(sources: &[PathBuf], root: &Path) -> Vec<String> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {}
