@@ -146,14 +146,14 @@ done
 has_license "$tree/share/licenses/$app_id/LICENSE" && ok "flatpak ships LICENSE with both holders" || bad "flatpak LICENSE"
 cmp -s THIRD-PARTY-LICENSES.md "$tree/share/licenses/$app_id/THIRD-PARTY-LICENSES.md" && ok "flatpak ships the third-party licenses" || bad "flatpak third-party licenses"
 
-# the sandbox is exactly what the manifest says: no network, no device but
+# the sandbox is exactly what the manifest says: the network (to download uv), no device but
 # the GPU, the host helper for the user's agent, the home folder for projects
 meta=flatpak/build-dir/metadata
-for want_line in 'shared=ipc;' 'sockets=fallback-x11;wayland;' 'devices=dri;' 'org.freedesktop.Flatpak=talk'; do
-    grep -qxF "$want_line" "$meta" && ok "flatpak permission $want_line" || bad "flatpak permission $want_line missing"
+for want_line in 'shared=(ipc;network|network;ipc);' 'sockets=fallback-x11;wayland;' 'devices=dri;' 'org.freedesktop.Flatpak=talk'; do
+    grep -qxE "$want_line" "$meta" && ok "flatpak permission $want_line" || bad "flatpak permission $want_line missing"
 done
 grep -q '^filesystems=.*\bhome\b' "$meta" && ok "flatpak permission filesystems home" || bad "flatpak permission filesystems home missing"
-if grep -Eq '^(shared=.*network|sockets=.*(session-bus|system-bus|ssh-auth)|devices=.*all)' "$meta"; then bad "flatpak asks for more than the manifest names"; else ok "flatpak asks for nothing beyond the manifest"; fi
+if grep -Eq '^(sockets=.*(session-bus|system-bus|ssh-auth)|devices=.*all)' "$meta"; then bad "flatpak asks for more than the manifest names"; else ok "flatpak asks for nothing beyond the manifest"; fi
 
 out=$(env -u DISPLAY -u WAYLAND_DISPLAY flatpak build flatpak/build-dir cad-studio --version)
 [ "$out" = "cad-studio $version" ] && ok "flatpak --version: $out" || bad "flatpak --version printed: $out"
