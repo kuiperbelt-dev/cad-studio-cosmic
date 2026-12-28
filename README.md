@@ -6,7 +6,7 @@ Need a bracket, a box or a replacement knob? Describe it, let an AI agent model 
 
 [Manual](docs/MANUAL.md) · [kuiperbelt.dev/cad-studio](https://kuiperbelt.dev/cad-studio/) · [What's new](CHANGELOG.md)
 
-![CAD Studio with a two-part sensor box in the 3D view, the chat that shaped it on the left, sliders for its dimensions, and its drawing on the right](docs/images/project.png)
+![CAD Studio with a holder for a breadboard and an ESP32 board in the 3D view, the chat that shaped it on the left, sliders for its dimensions, and its drawing on the right](docs/images/project.png)
 
 The agent is one you already have: Claude Code, Codex, or another that speaks the Agent Client Protocol, such as Gemini CLI. It writes a [build123d](https://build123d.readthedocs.io) script, and CAD Studio runs it and shows you the part. Moving a slider rebuilds the part without asking the agent again. When it's right, open it in your slicer.
 
