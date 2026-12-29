@@ -6,7 +6,7 @@
   <id>dev.kuiperbelt.CadStudio</id>
   <replaces><id>net.brownhouse.CadStudio</id></replaces>
   <name>CAD Studio</name>
-  <summary>Describe a part, adjust it, 3D print it</summary>
+  <summary>Design 3D parts with AI: describe, see it, change it, print it</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <description>
