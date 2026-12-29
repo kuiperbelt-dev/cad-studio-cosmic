@@ -6,7 +6,7 @@
   <id>dev.kuiperbelt.CadStudio</id>
   <replaces><id>net.brownhouse.CadStudio</id></replaces>
   <name>CAD Studio</name>
-  <summary>CAD Studio for COSMIC: describe a part, get a printable model</summary>
+  <summary>Describe a part, adjust it, 3D print it</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <description>
