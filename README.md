@@ -31,7 +31,15 @@ If you'd rather not add it, download the `.deb` from the [releases page](https:/
 sudo apt install ./cad-studio-cosmic_*_amd64.deb
 ```
 
-It's for Pop!_OS and Ubuntu 24.04 or newer, on 64-bit Intel and AMD processors. CAD Studio is made for COSMIC, and needs a graphics driver with Vulkan or OpenGL.
+On Fedora:
+
+```sh
+sudo curl -Lo /etc/yum.repos.d/kuiperbelt.repo \
+  https://dnf.kuiperbelt.dev/kuiperbelt.repo
+sudo dnf install cad-studio-cosmic
+```
+
+It's for Pop!_OS, Ubuntu 24.04 or newer, and Fedora 44 and 45, on 64-bit Intel and AMD processors. CAD Studio is made for COSMIC, and needs a graphics driver with Vulkan or OpenGL.
 
 There is also an AppImage, a Flatpak and a `.tar.gz` on the same page. [About the Flatpak](docs/MANUAL.md#flatpak): it is not a sandbox, because it starts your agent on the computer itself.
 
