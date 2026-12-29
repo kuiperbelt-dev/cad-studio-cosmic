@@ -1,5 +1,9 @@
 # CAD Studio changelog
 
+## 1.4.3 (not released yet)
+
+- Restore and Send Now are buttons.
+
 ## 1.4.2 (2026-12-27)
 
 - Messages in plain words.

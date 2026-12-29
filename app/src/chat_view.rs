@@ -832,9 +832,10 @@ fn version_marker<'a>(
             line = line.push(styled_text(fl!("attuale"), CAPTION, Tone::Secondary));
         }
         MarkerAffordance::Restore { enabled } => {
-            line = line.push(link_button(
+            line = line.push(ui::button::push_sized(
+                ui::button::PushRole::Plain,
+                ui::button::PushSize::Small,
                 fl!("ripristina"),
-                CAPTION,
                 enabled.then_some(Message::RestoreVersion(number)),
             ));
         }
@@ -1206,9 +1207,10 @@ fn queue_list<'a>(queue: &'a [QueueItem], paused: bool, busy: bool) -> Element<'
         ))
         .push(Space::new().width(Length::Fill));
     if paused && !busy {
-        head = head.push(link_button(
+        head = head.push(ui::button::push_sized(
+            ui::button::PushRole::Plain,
+            ui::button::PushSize::Small,
             fl!("invia-ora"),
-            CAPTION_LINK,
             Some(Message::SendQueuedNow),
         ));
     }
