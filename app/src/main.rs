@@ -26,6 +26,7 @@ fn main() -> cosmic::iced::Result {
             std::process::exit(2);
         }
     }
+    cosmic_ext_log::start("cad-studio-cosmic", env!("CARGO_PKG_VERSION"));
     // Before anything reads them.
     app::carried::take_over();
     // A drive script belongs to the copy it was started with.

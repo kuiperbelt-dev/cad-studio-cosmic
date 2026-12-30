@@ -252,11 +252,22 @@ fn subtitle(entry: &VersionEntry, now: OffsetDateTime) -> String {
 /// pill's top-left; 5 px top inset, a 23 px section header, 34 px rows
 /// (the label on the first 20 px, the undrawn subtitle's line blank under
 /// it), 14.5 px text inset.
-pub const CARD_OFFSET: (f32, f32) = (-115.0, 38.0);
-const CARD_INSET_TOP: f32 = 5.0;
-const HEADER_HEIGHT: f32 = 23.0;
-const ROW_HEIGHT: f32 = 34.0;
-const TEXT_INSET: f32 = 14.5;
+pub fn card_offset() -> (f32, f32) {
+    (-115.0, header_button_height() + 6.0)
+}
+
+/// A button in the window's header, which is 32 px high inside.
+pub fn header_button_height() -> f32 {
+    crate::ui::control_height().min(32.0)
+}
+
+fn row_height() -> f32 {
+    crate::ui::control_height() + f32::from(crate::ui::space().space_xxxs)
+}
+
+fn text_inset() -> f32 {
+    f32::from(crate::ui::space().space_s)
+}
 /// The column of the current version's check mark.
 const CHECK_WIDTH: f32 = 18.0;
 /// The pill's `chevron.down` cell and the blank margin its grid leaves
@@ -287,11 +298,13 @@ pub fn version_button<Message: Clone + 'static>(
         TITLEBAR,
     ));
     if let Some(current) = current {
-        label = label.push(Space::new().width(Length::Fixed(6.0))).push(
-            text(fl!("v-lld", version = current))
-                .size(crate::typography::BODY)
-                .class(Tone::Secondary.text(TITLEBAR)),
-        );
+        label = label
+            .push(Space::new().width(crate::ui::space().space_xxs))
+            .push(
+                text(fl!("v-lld", version = current))
+                    .size(crate::typography::BODY)
+                    .class(Tone::Secondary.text(TITLEBAR)),
+            );
     }
     // the menu indicator: `chevron.down` on its 16-unit grid at 13 px
     // draws an 8.5 × 5 glyph 2.2 px inside the cell, so the gaps around it
@@ -305,7 +318,7 @@ pub fn version_button<Message: Clone + 'static>(
             TITLEBAR,
         ))
         .padding([0.0, 8.0 - CHEVRON_MARGIN, 0.0, 8.0])
-        .height(Length::Fixed(27.0));
+        .height(Length::Fixed(header_button_height()));
     let root = button::custom(label)
         .padding(0)
         .class(ui_button::held_wash(true, Corner::S, open))
@@ -362,8 +375,8 @@ pub fn view_versions<Message: Clone + 'static>(
                 Tone::Tertiary,
                 false,
             ))
-            .padding([0.0, TEXT_INSET])
-            .height(Length::Fixed(ROW_HEIGHT - 12.0))
+            .padding([0.0, text_inset()])
+            .height(Length::Fixed(f32::from(crate::ui::space().space_m)))
             .align_y(Vertical::Center),
         );
     } else {
@@ -378,8 +391,8 @@ pub fn view_versions<Message: Clone + 'static>(
                 Tone::Tertiary,
                 true,
             ))
-            .padding([0.0, TEXT_INSET])
-            .height(Length::Fixed(HEADER_HEIGHT))
+            .padding([0.0, text_inset()])
+            .height(Length::Fixed(f32::from(crate::ui::space().space_m)))
             .align_y(Vertical::Center),
         );
         for entry in entries {
@@ -396,7 +409,7 @@ pub fn view_versions<Message: Clone + 'static>(
             }
             let head = Row::new()
                 .align_y(Alignment::Center)
-                .push(Space::new().width(Length::Fixed(TEXT_INSET - 5.0)))
+                .push(Space::new().width(Length::Fixed(text_inset() - 4.0)))
                 .push(mark)
                 .push(
                     line(
@@ -412,22 +425,22 @@ pub fn view_versions<Message: Clone + 'static>(
                     .width(Length::Fill)
                     .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1))),
                 )
-                .push(Space::new().width(Length::Fixed(8.0)))
+                .push(Space::new().width(crate::ui::space().space_xxs))
                 .push(line(
                     when_local(entry.created_at, now),
                     crate::typography::CALLOUT,
                     Tone::Secondary,
                     false,
                 ))
-                .push(Space::new().width(Length::Fixed(TEXT_INSET - 5.0)));
+                .push(Space::new().width(Length::Fixed(text_inset() - 4.0)));
             let body = Column::new()
                 .push(
                     container(head)
-                        .height(Length::Fixed(20.0))
+                        .height(Length::Fill)
                         .align_y(Vertical::Center),
                 )
                 .width(Length::Fill)
-                .height(Length::Fixed(ROW_HEIGHT));
+                .height(Length::Fixed(row_height()));
             let row = button::custom(body)
                 .padding(0)
                 .class(ui_button::hover_wash(false, Corner::Xs))
@@ -439,18 +452,18 @@ pub fn view_versions<Message: Clone + 'static>(
                     subtitle(entry, now),
                     cosmic::widget::tooltip::Position::Bottom,
                 ))
-                .padding([0, 5]),
+                .padding([0, crate::ui::space().space_xxxs]),
             );
         }
     }
     container(
         scrollable(
-            list.push(Space::new().height(Length::Fixed(4.0)))
+            list.push(Space::new().height(Length::Fixed(f32::from(crate::ui::space().space_xxxs))))
                 .width(Length::Fixed(width)),
         )
         .height(Length::Shrink),
     )
-    .padding([CARD_INSET_TOP, 0.0, 0.0, 0.0])
+    .padding([crate::ui::space().space_xxxs, 0, 0, 0])
     .max_height(360.0)
     .class(surface::card(Corner::M, Shadow::Popover))
     .into()

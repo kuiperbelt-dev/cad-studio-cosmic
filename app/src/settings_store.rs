@@ -11,8 +11,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use engine::settings::{Settings, SettingsError, settings_path};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 /// Where the settings live. Cloning shares the file, not a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,33 +53,23 @@ impl SettingsStore {
             Ok(settings) => settings,
             Err(why) => {
                 if !REFUSAL_LOGGED.swap(true, Ordering::Relaxed) {
-                    log(&format!(
-                        "settings at {} cannot be read, so no setting is saved until the file is fixed: {why}",
-                        self.path.display()
-                    ));
+                    cosmic_ext_log::error!(
+                        "settings-unreadable",
+                        "The settings cannot be read; none is saved until the file is fixed"
+                    );
                 }
                 return Err(why);
             }
         };
         edit(&mut settings);
-        settings.save(&self.path).inspect_err(|why| {
-            log(&format!(
-                "settings save to {} failed: {why}",
-                self.path.display()
-            ));
+        settings.save(&self.path).inspect_err(|_| {
+            cosmic_ext_log::error!("settings-save-failed", "The settings could not be saved");
         })
     }
 }
 
 /// Whether this process has already reported an unreadable settings file.
 static REFUSAL_LOGGED: AtomicBool = AtomicBool::new(false);
-
-pub(crate) fn log(line: &str) {
-    let now = OffsetDateTime::now_utc()
-        .format(&Rfc3339)
-        .unwrap_or_default();
-    eprintln!("{now} cad-studio: {line}");
-}
 
 #[cfg(test)]
 mod tests {

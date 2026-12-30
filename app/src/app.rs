@@ -392,7 +392,11 @@ impl Application for CadStudio {
             Message::ToggleShortcuts => self.toggle_shortcuts(),
             Message::OpenUrl(url) => {
                 if let Err(e) = std::process::Command::new("xdg-open").arg(&url).spawn() {
-                    eprintln!("cad-studio: cannot open {url}: {e}");
+                    cosmic_ext_log::error!(
+                        "open-failed",
+                        "A link could not be opened: {:?}",
+                        e.kind()
+                    );
                 }
                 Task::none()
             }
@@ -1868,7 +1872,7 @@ impl CadStudio {
             // ProjectWindow.swift:16-22, 42-44: the window opens on the
             // "Impossibile aprire il progetto" view carrying the error; no
             // recent is added and the welcome window stays
-            eprintln!("cad-studio: cannot open {}: {why}", root.display());
+            cosmic_ext_log::error!("project-open-failed", "A project could not be opened");
             return self.open_load_error(crate::engine_text::project_store_error(&why));
         }
         let (window, bridge_task) = ProjectWindow::new(root.clone(), &self.settings);
@@ -2214,14 +2218,14 @@ impl CadStudio {
         let close = cosmic::widget::button::icon(
             cosmic::widget::icon::from_name("window-close-symbolic").size(16),
         )
-        .padding(8)
+        .padding(cosmic::theme::spacing().space_xxs.min(8))
         .class(cosmic::theme::Button::HeaderBar)
         .selected(focused)
         .on_press(Message::CloseWindow(id));
         let controls = container(close)
             .width(Length::Fill)
             .align_x(cosmic::iced::alignment::Horizontal::Right)
-            .padding([7, 7]);
+            .padding([crate::ui::space().space_xxs, crate::ui::space().space_xxs]);
         let draggable =
             cosmic::widget::mouse_area(container(body).width(Length::Fill).height(Length::Fill))
                 .on_drag(Message::DragWindow(id))
@@ -2289,7 +2293,7 @@ fn view_load_error(error: &str) -> Element<'_, Message> {
             }));
     container(
         Column::new()
-            .spacing(8)
+            .spacing(crate::ui::space().space_xxs)
             .push(glyph)
             .push(
                 text(fl!("impossibile-aprire-il-progetto"))
@@ -2303,7 +2307,7 @@ fn view_load_error(error: &str) -> Element<'_, Message> {
             )
             .align_x(cosmic::iced::alignment::Alignment::Center),
     )
-    .padding(20)
+    .padding(crate::ui::space().space_m)
     .width(Length::Fill)
     .height(Length::Fill)
     .align_x(cosmic::iced::alignment::Horizontal::Center)

@@ -173,7 +173,7 @@ pub fn view_agent_missing(sheet: &AgentMissing) -> Element<'_, AgentMessage> {
         _ => fl!("needs-claude-account"),
     };
     let mut stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(head)
         .push(intro)
         .push(callout(account));
@@ -189,7 +189,7 @@ pub fn view_agent_missing(sheet: &AgentMissing) -> Element<'_, AgentMessage> {
     stack = stack
         .push(
             Row::new()
-                .spacing(8)
+                .spacing(crate::ui::space().space_xxs)
                 .align_y(cosmic::iced::Alignment::Center)
                 .push(callout(fl!("percorso-dell-eseguibile")))
                 .push(
@@ -211,7 +211,7 @@ pub fn view_agent_missing(sheet: &AgentMissing) -> Element<'_, AgentMessage> {
                 .class(Tone::Danger.text(Backdrop::Plain))
         }));
     let actions = Row::new()
-        .spacing(ui::button::ACTION_GAP)
+        .spacing(ui::button::action_gap())
         .align_y(cosmic::iced::Alignment::Center)
         .push(ui::button::push(
             fl!("apri-il-terminale"),
@@ -235,12 +235,12 @@ pub fn view_agent_missing(sheet: &AgentMissing) -> Element<'_, AgentMessage> {
 /// or a build running.
 pub fn view_quit<'a, M: Clone + 'static>(working: usize, cancel: M, quit: M) -> Element<'a, M> {
     let actions = Row::new()
-        .spacing(ui::button::ACTION_GAP)
+        .spacing(ui::button::action_gap())
         .push(Space::new().width(Length::Fill))
         .push(ui::button::push(fl!("esci"), Some(quit)))
         .push(push_as(PushRole::Default, fl!("close-keep"), Some(cancel)));
     let stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(headline(fl!("quit-title")))
         .push(callout(fl!("quit-working", count = (working as i64))))
         .push(actions);
@@ -250,12 +250,12 @@ pub fn view_quit<'a, M: Clone + 'static>(working: usize, cancel: M, quit: M) -> 
 /// The question before closing a project that is still working.
 pub fn view_close<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'a, M> {
     let actions = Row::new()
-        .spacing(ui::button::ACTION_GAP)
+        .spacing(ui::button::action_gap())
         .push(Space::new().width(Length::Fill))
         .push(ui::button::push(fl!("close-stop"), Some(stop)))
         .push(push_as(PushRole::Default, fl!("close-keep"), Some(keep)));
     let stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(headline(fl!("close-title")))
         .push(callout(fl!("close-text")))
         .push(actions);
@@ -265,7 +265,7 @@ pub fn view_close<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'a, M> {
 /// The question before a folder that holds no project becomes one.
 pub fn view_adopt<'a, M: Clone + 'static>(name: String, cancel: M, create: M) -> Element<'a, M> {
     let actions = Row::new()
-        .spacing(ui::button::ACTION_GAP)
+        .spacing(ui::button::action_gap())
         .push(Space::new().width(Length::Fill))
         .push(ui::button::push(fl!("annulla"), Some(cancel)))
         .push(push_as(
@@ -274,7 +274,7 @@ pub fn view_adopt<'a, M: Clone + 'static>(name: String, cancel: M, create: M) ->
             Some(create),
         ));
     let stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(headline(fl!("adopt-title")))
         .push(callout(fl!("adopt-text", name = name)))
         .push(actions);
@@ -284,7 +284,7 @@ pub fn view_adopt<'a, M: Clone + 'static>(name: String, cancel: M, create: M) ->
 /// The question before closing the app while the setup installs.
 pub fn view_close_install<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'a, M> {
     let actions = Row::new()
-        .spacing(ui::button::ACTION_GAP)
+        .spacing(ui::button::action_gap())
         .push(Space::new().width(Length::Fill))
         .push(ui::button::push(fl!("close-stop"), Some(stop)))
         .push(push_as(
@@ -293,7 +293,7 @@ pub fn view_close_install<'a, M: Clone + 'static>(keep: M, stop: M) -> Element<'
             Some(keep),
         ));
     let stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(headline(fl!("close-install-title")))
         .push(callout(fl!("close-text")))
         .push(actions);
@@ -470,7 +470,7 @@ pub fn view_setup(sheet: &Setup) -> Element<'_, SetupMessage> {
     // the form's footer carries its own bottom gap before Continue
     let stack = Column::new()
         .push(head)
-        .push(Space::new().height(ui::form::MARGIN))
+        .push(Space::new().height(ui::form::margin()))
         .push(form)
         .push(actions);
     ui::surface::sheet_card(stack, SHEET_WIDTH)
@@ -496,12 +496,12 @@ fn sheet_head<'a, M: 'a>(
     align: cosmic::iced::Alignment,
 ) -> Element<'a, M> {
     Row::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .align_y(align)
         .push(ui::icon::app(64.0))
         .push(
             Column::new()
-                .spacing(4)
+                .spacing(crate::ui::space().space_xxxs)
                 .push(headline(title))
                 .push(callout(description).class(Tone::Secondary.text(Backdrop::Plain))),
         )
@@ -549,7 +549,7 @@ fn scrolling_card<'a, M: Clone + 'a>(
     content: impl Into<Element<'a, M>>,
     actions: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let reserved = SHEET_SPACING + ui::button::PUSH_HEIGHT;
+    let reserved = SHEET_SPACING + ui::button::push_height();
     let content = container(scrollable(content.into()))
         .padding(cosmic::iced::Padding::ZERO.bottom(reserved))
         .max_height(CONTENT_CAP + reserved);
@@ -705,6 +705,11 @@ impl SetupSheetState {
                 self.received = None;
             }
             EnvEvent::Finished(Err(failure)) => {
+                cosmic_ext_log::error!(
+                    "setup-failed",
+                    "The modeling tools could not be set up, {} lines of output",
+                    self.log.lines().count()
+                );
                 self.state = EnvState::Failed(crate::engine_text::env_failure(failure));
             }
         }
@@ -835,14 +840,14 @@ pub fn view_python_setup(sheet: &PythonSetup) -> Element<'_, PythonMessage> {
         cosmic::iced::Alignment::Start,
     );
     let state = &sheet.state;
-    let mut stack = Column::new().spacing(14).push(head);
+    let mut stack = Column::new().spacing(crate::ui::space().space_s).push(head);
     // the bar shows while installing, or once any progress moved (a failed
     // run keeps its last position — upstream's same condition, :23)
     let installing = matches!(state.state, EnvState::Installing);
     if installing || state.progress > 0.0 {
         stack = stack.push(
             Column::new()
-                .spacing(4)
+                .spacing(crate::ui::space().space_xxxs)
                 .push(match state.bar() {
                     Bar::Moving => Element::from(
                         cosmic::widget::progress_bar::indeterminate_linear()
@@ -904,14 +909,14 @@ pub fn view_python_setup(sheet: &PythonSetup) -> Element<'_, PythonMessage> {
                 // the reason is at the end, and new lines arrive there
                 .anchor_bottom(),
             )
-            .padding(8)
+            .padding(crate::ui::space().space_xxs)
             .width(Length::Fill)
             // `textBackgroundColor` in a 6 pt rounded rectangle
             .class(ui::surface::text_background_class(Corner::S)),
         );
     }
     let actions = Row::new()
-        .spacing(ui::button::ACTION_GAP)
+        .spacing(ui::button::action_gap())
         .push(Space::new().width(Length::Fill))
         .push(python_buttons(state));
     scrolling_card(stack, actions)
@@ -924,7 +929,7 @@ fn python_buttons(sheet: &SetupSheetState) -> Element<'static, PythonMessage> {
     match buttons(state) {
         SetupButtons::Done => push_as(PushRole::Default, fl!("fine"), Some(PythonMessage::Close)),
         SetupButtons::Busy if matches!(state, EnvState::Installing) => Row::new()
-            .spacing(ui::button::ACTION_GAP)
+            .spacing(ui::button::action_gap())
             .push(ui::button::push(
                 fl!("annulla"),
                 Some(PythonMessage::Cancel),
@@ -941,7 +946,7 @@ fn python_buttons(sheet: &SetupSheetState) -> Element<'static, PythonMessage> {
             .into(),
         SetupButtons::Busy => ui::button::push(fl!("installazione-in-corso"), None),
         SetupButtons::LaterAndInstall => Row::new()
-            .spacing(ui::button::ACTION_GAP)
+            .spacing(ui::button::action_gap())
             .push(ui::button::push(
                 fl!("pi-tardi"),
                 Some(PythonMessage::Close),

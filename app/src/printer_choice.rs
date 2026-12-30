@@ -30,7 +30,6 @@ const NUMBER_WIDTH: f32 = 96.0;
 /// The label column beside the two controls.
 const LABEL_WIDTH: f32 = 64.0;
 /// The control rows' height.
-const ROW_HEIGHT: f32 = 20.0;
 const BACKDROP: Backdrop = Backdrop::Material;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -432,7 +431,7 @@ impl PrinterChoice {
     pub fn rows(&self, popup: bool) -> Element<'_, Message> {
         let anchored = self.control(popup);
         let mut rows = Column::new()
-            .spacing(6)
+            .spacing(crate::ui::space().space_xxs)
             .push(labelled(fl!("printer-label"), anchored));
         if let Some(printer) = &self.printer {
             // the name can be cut in the middle, where two presets differ
@@ -455,7 +454,7 @@ impl PrinterChoice {
     /// The open card: the list, or the form for a typed printer.
     pub fn card(&self) -> Element<'_, Message> {
         container(self.content())
-            .padding(8)
+            .padding(crate::ui::space().space_xxs)
             .width(Length::Fixed(CARD_WIDTH))
             .class(surface::card(Corner::S, Shadow::Overlay { radius: 6.0 }))
             .into()
@@ -475,7 +474,7 @@ impl PrinterChoice {
     }
 
     fn list_view(&self) -> Element<'_, Message> {
-        let mut column = Column::new().spacing(6);
+        let mut column = Column::new().spacing(crate::ui::space().space_xxs);
         let total = self.list.as_ref().map_or(0, Vec::len);
         if total > FILTER_FROM {
             column = column.push(
@@ -490,7 +489,7 @@ impl PrinterChoice {
                     .size(typography::CAPTION)
                     .class(Tone::Secondary.text(BACKDROP)),
             )
-            .padding([4.0, 6.0])
+            .padding([crate::ui::space().space_xxxs, crate::ui::space().space_xxs])
         };
         match &self.list {
             Some(list) if !list.is_empty() => {
@@ -514,7 +513,12 @@ impl PrinterChoice {
                     container(
                         cosmic::widget::scrollable::scrollable(
                             // clear of the scroll bar
-                            container(rows.width(Length::Fill)).padding([0.0, 10.0, 0.0, 0.0]),
+                            container(rows.width(Length::Fill)).padding([
+                                0.0,
+                                f32::from(crate::ui::space().space_xs),
+                                0.0,
+                                0.0,
+                            ]),
                         )
                         .width(Length::Fill),
                     )
@@ -527,15 +531,14 @@ impl PrinterChoice {
             column = column.push(status(label));
         }
         let action = |label: String, message: Message| {
-            cosmic::widget::button::custom(
-                text(label)
-                    .size(typography::BODY)
-                    .class(Tone::Primary.text(BACKDROP)),
-            )
-            .padding([4.0, 6.0])
-            .width(Length::Fill)
-            .class(button::hover_wash(false, Corner::Xs))
-            .on_press(message)
+            let label = text(label)
+                .size(typography::BODY)
+                .class(Tone::Primary.text(BACKDROP));
+            cosmic::widget::button::custom(ui::min_height(label, ui::control_height()))
+                .padding([0, ui::space().space_xxs])
+                .width(Length::Fill)
+                .class(button::hover_wash(false, Corner::Xs))
+                .on_press(message)
         };
         column = column.push(surface::divider());
         if self.printer.is_some() || (self.scope == Scope::Default && self.wider.is_some()) {
@@ -570,9 +573,9 @@ pub fn form_rows(
 /// A control with its short label before it.
 fn labelled<'a>(label: String, control: Element<'a, Message>) -> Element<'a, Message> {
     Row::new()
-        .spacing(8)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
-        .height(Length::Fixed(ROW_HEIGHT))
+        .height(Length::Fixed(ui::control_height()))
         .push(
             text(label)
                 .size(typography::BODY)
@@ -642,8 +645,8 @@ fn list_row(printer: &Printer, chosen: bool) -> Element<'_, Message> {
     let label = Column::new()
         .push(line(printer.name.clone(), typography::BODY, Tone::Primary))
         .push(line(details(printer), typography::CAPTION, Tone::Secondary));
-    cosmic::widget::button::custom(label)
-        .padding([3.0, 6.0])
+    cosmic::widget::button::custom(ui::min_height(label, ui::control_height()))
+        .padding([ui::space().space_xxxs, ui::space().space_xxs])
         .width(Length::Fill)
         .class(button::held_wash(false, Corner::Xs, chosen))
         .on_press(Message::Pick(printer.clone()))
@@ -660,19 +663,22 @@ fn form_view(form: &Form) -> Element<'_, Message> {
             } else {
                 Length::Fixed(NUMBER_WIDTH)
             });
-        let mut row = Row::new().spacing(8).align_y(Alignment::Center).push(
-            text(label)
-                .size(typography::BODY)
-                .wrapping(Wrapping::None)
-                .class(Tone::Primary.text(BACKDROP)),
-        );
+        let mut row = Row::new()
+            .spacing(crate::ui::space().space_xxs)
+            .align_y(Alignment::Center)
+            .push(
+                text(label)
+                    .size(typography::BODY)
+                    .wrapping(Wrapping::None)
+                    .class(Tone::Primary.text(BACKDROP)),
+            );
         if which != Field::Name {
             row = row.push(Space::new().width(Length::Fill));
         }
         row.push(input)
     };
     Column::new()
-        .spacing(8)
+        .spacing(crate::ui::space().space_xxs)
         .push(field(fl!("printer-name"), &form.name, Field::Name))
         .push(field(fl!("printer-width"), &form.width, Field::Width))
         .push(field(fl!("printer-depth"), &form.depth, Field::Depth))
@@ -680,7 +686,7 @@ fn form_view(form: &Form) -> Element<'_, Message> {
         .push(field(fl!("printer-nozzle"), &form.nozzle, Field::Nozzle))
         .push(
             Row::new()
-                .spacing(ui::button::ACTION_GAP)
+                .spacing(ui::button::action_gap())
                 .push(Space::new().width(Length::Fill))
                 .push(ui::button::push(fl!("annulla"), Some(Message::Back)))
                 .push(ui::button::push_as(

@@ -10,6 +10,7 @@ wgpu.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
 iced.workspace = true
+cosmic-ext-log = { path = "../vendor/cosmic-ext-log" }
 engine = { path = "../engine" }
 pollster = "0.4"
 

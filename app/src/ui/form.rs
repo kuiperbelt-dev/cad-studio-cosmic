@@ -20,19 +20,24 @@ use cosmic::widget::{Column, Row, Space, container};
 
 use super::surface::{self, Axis, Corner};
 use super::tone::{Backdrop, Tone};
+use super::{control_height, space};
 
-/// A form row's height.
-pub const ROW_HEIGHT: f32 = 36.0;
+/// A form row's height: a button and a little room.
+pub fn row_height() -> f32 {
+    control_height() + f32::from(space().space_xxxs)
+}
 /// The label / control / hairline inset from the box edge.
-pub const INSET: f32 = 10.0;
+pub fn inset() -> u16 {
+    space().space_xs
+}
 /// The box's inset from the window or sheet edge.
-pub const MARGIN: f32 = 20.0;
+pub fn margin() -> u16 {
+    space().space_m
+}
 /// Between two boxes.
-pub const SECTION_GAP: f32 = 10.0;
-/// Below a footer, before the next box (on top of the section gap).
-const FOOTER_BOTTOM: f32 = 16.0;
-/// A footer's leading inset: in line with the labels in its box.
-const FOOTER_LEADING: f32 = INSET;
+pub fn section_gap() -> u16 {
+    space().space_xs
+}
 
 /// The box fill against [`Tone::Quaternary`] (upstream's box sits 4
 /// levels off its surface in either appearance: 232 on 236, 251 on 255,
@@ -74,7 +79,7 @@ pub fn section<'a, M: 'a>(rows: Vec<Element<'a, M>>) -> Element<'a, M> {
 /// The hairline between two rows, inset from both box edges.
 fn hairline<'a, M: 'a>() -> Element<'a, M> {
     container(surface::divider_scaled(Axis::Horizontal, HAIRLINE))
-        .padding([0.0, INSET])
+        .padding([0, inset()])
         .into()
 }
 
@@ -95,9 +100,9 @@ pub fn styled_row<'a, M: 'a>(
         .push(label.into())
         .push(Space::new().width(Length::Fill))
         .push(control)
-        .spacing(12.0)
-        .padding([0.0, INSET])
-        .height(Length::Fixed(ROW_HEIGHT))
+        .spacing(space().space_xs)
+        .padding([0, inset()])
+        .height(Length::Fixed(row_height()))
         .align_y(Alignment::Center)
         .into()
 }
@@ -106,19 +111,16 @@ pub fn styled_row<'a, M: 'a>(
 /// least a row tall, and taller with a margin when the content wraps.
 pub fn full_row<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Row::new()
-        .push(Space::new().width(0.0).height(Length::Fixed(ROW_HEIGHT)))
+        .push(Space::new().width(0.0).height(Length::Fixed(row_height())))
         .push(
             container(content)
                 .width(Length::Fill)
-                .padding([FULL_ROW_MARGIN, 0.0]),
+                .padding([space().space_xxs, 0]),
         )
-        .padding([0.0, INSET])
+        .padding([0, inset()])
         .align_y(Alignment::Center)
         .into()
 }
-
-/// Above and below a full row's content once it outgrows the row.
-const FULL_ROW_MARGIN: f32 = 6.0;
 
 /// A row's leading label: body text, primary.
 pub fn label_text<'a>(label: String) -> cosmic::widget::Text<'a, cosmic::Theme> {
@@ -136,7 +138,12 @@ pub fn footer<'a, M: 'a>(text: String) -> Element<'a, M> {
             .width(Length::Fill)
             .class(Tone::Secondary.text(Backdrop::Plain)),
     )
-    .padding([0.0, 0.0, FOOTER_BOTTOM, FOOTER_LEADING])
+    // below it, before the next box; its leading edge in line with the labels
+    .padding(
+        cosmic::iced::Padding::ZERO
+            .bottom(space().space_s)
+            .left(inset()),
+    )
     .width(Length::Fill)
     .into()
 }
@@ -144,7 +151,7 @@ pub fn footer<'a, M: 'a>(text: String) -> Element<'a, M> {
 /// A whole grouped Form: `parts` (sections and footers) stacked at the
 /// section gap.
 pub fn form<'a, M: 'a>(parts: Vec<Element<'a, M>>) -> Element<'a, M> {
-    let mut column = Column::new().spacing(SECTION_GAP).width(Length::Fill);
+    let mut column = Column::new().spacing(section_gap()).width(Length::Fill);
     for part in parts {
         column = column.push(part);
     }
@@ -203,7 +210,7 @@ pub fn field<'a, M: Clone + 'static>(
             .align_y(Alignment::Center),
     ])
     .width(Length::Fixed(FIELD_WIDTH))
-    .height(Length::Fixed(ROW_HEIGHT))
+    .height(Length::Fixed(row_height()))
     .into()
 }
 
@@ -242,11 +249,8 @@ fn field_style() -> cosmic::theme::TextInput {
     }
 }
 
-/// A sheet's field's height: macOS's rounded-border `TextField`, 22 px
-/// (shots/upstream/agent-missing.png and new-project.png, light and dark).
-pub const SHEET_FIELD_HEIGHT: f32 = 22.0;
 /// The line a sheet field's text sits on, whatever its size, so every
-/// sheet field comes out [`SHEET_FIELD_HEIGHT`] tall.
+/// sheet field comes out a button high.
 const SHEET_FIELD_LINE: f32 = 18.0;
 /// The field's fill in a dark theme, a lift off its sheet toward the `on`
 /// color (upstream's field reads 40 on its 29 sheet in both sheets).
@@ -257,7 +261,7 @@ const SHEET_FIELD_RING: f32 = 3.0;
 const SHEET_FIELD_RING_ALPHA: f32 = 0.5;
 
 /// A standalone rounded-border `TextField` on a sheet (outside a grouped
-/// Form) with its text at `size`: [`SHEET_FIELD_HEIGHT`] tall, styled by
+/// Form) with its text at `size`: a button high, styled by
 /// [`sheet_field_appearance`].
 pub fn sheet_field<'a, M: Clone + 'static>(
     placeholder: impl Into<std::borrow::Cow<'a, str>>,
@@ -270,7 +274,10 @@ pub fn sheet_field<'a, M: Clone + 'static>(
         .line_height(cosmic::iced::widget::text::LineHeight::Absolute(
             SHEET_FIELD_LINE.into(),
         ))
-        .padding([(SHEET_FIELD_HEIGHT - SHEET_FIELD_LINE) / 2.0, 6.0])
+        .padding([
+            (control_height() - SHEET_FIELD_LINE) / 2.0,
+            f32::from(space().space_xxs),
+        ])
         .style(cosmic::theme::TextInput::Custom {
             active: Box::new(appearance(false)),
             error: Box::new(appearance(false)),
@@ -370,7 +377,9 @@ pub fn switch<'a, M: Clone + 'static>(
                 ..Default::default()
             }
         }));
-    cosmic::widget::button::custom(track)
+    // the drawn switch is small; what is pressed is a button high
+    let cell = container(track).center_y(Length::Fixed(control_height()));
+    cosmic::widget::button::custom(cell)
         .padding(0)
         .class(super::button::plain())
         .on_press(on_toggle(!on))

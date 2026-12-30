@@ -35,6 +35,8 @@ const BOX: f32 = 16.0;
 const GLYPH: f32 = BOX;
 /// Between the value and the chevron box.
 const GAP: f32 = 6.0;
+/// iced's line height for a list's text, per point of its size.
+const LINE: f32 = 1.3;
 /// Room beyond the widest option, so that rounding never cuts it short.
 const SLACK: f32 = 2.0;
 /// The chevron box fill against [`Tone::Quaternary`] (upstream's box
@@ -104,7 +106,12 @@ fn list<'a, M: Clone + 'a>(
     .placeholder("")
     .text_size(typography::BODY)
     // the list reserves one text size for its own (hidden) handle
-    .padding([0.0, GAP + BOX - typography::BODY + SLACK, 0.0, 0.0])
+    .padding([
+        list_padding(typography::BODY),
+        GAP + BOX - typography::BODY + SLACK,
+        list_padding(typography::BODY),
+        0.0,
+    ])
     .handle(Handle::None);
     if let Some(opened) = opened {
         list = list.on_open(opened);
@@ -176,7 +183,12 @@ pub fn pulldown<'a, M: Clone + 'a>(
     .placeholder(label)
     .text_size(size)
     // the list reserves one text size for its own (hidden) handle
-    .padding([0.0, chevron + 2.0 - size, 0.0, PULLDOWN_LEAD])
+    .padding([
+        list_padding(size),
+        chevron + 2.0 - size,
+        list_padding(size),
+        PULLDOWN_LEAD,
+    ])
     .handle(Handle::None);
     let glyph = icon::icon(Symbol::ChevronDown, chevron, Tone::Primary, backdrop);
     let face = match offset {
@@ -192,6 +204,11 @@ pub fn pulldown<'a, M: Clone + 'a>(
             .align_y(Alignment::Center),
     ]
     .into()
+}
+
+/// Above and below a list's text of `size`, so that it is a button high.
+pub(crate) fn list_padding(size: f32) -> f32 {
+    ((super::control_height() - size * LINE) / 2.0).max(0.0)
 }
 
 /// The pull-down list's leading padding before its label.

@@ -225,12 +225,14 @@ pub fn view_motion_controls<'a>(
     study: &MotionStudy,
 ) -> Element<'a, Message> {
     let state = study.state_at(player.time);
-    let mut capsule = Column::new().spacing(6).push(controls_row(player, study));
+    let mut capsule = Column::new()
+        .spacing(crate::ui::space().space_xxs)
+        .push(controls_row(player, study));
     if state.label.is_some() || !state.values.is_empty() || !state.collisions.is_empty() {
         capsule = capsule.push(state_row(study, &state));
     }
     container(capsule)
-        .padding([8.0, 12.0]) // vertical 8, horizontal 12 (:74-75)
+        .padding([crate::ui::space().space_xxs, crate::ui::space().space_xs])
         // .frame(maxWidth: 560) (:76): the slider is flexible, so the
         // capsule takes the full 560 wherever the pane allows it
         .width(Length::Fill)
@@ -259,8 +261,8 @@ fn controls_row<'a>(player: &MotionPlayer, study: &MotionStudy) -> Element<'a, M
         )
     };
     let cell = container(glyph)
-        .width(16.0)
-        .height(16.0)
+        .width(crate::ui::control_height())
+        .height(crate::ui::control_height())
         .align_x(Alignment::Center)
         .align_y(Alignment::Center);
     let play = crate::ui::button::with_help(
@@ -296,7 +298,7 @@ fn controls_row<'a>(player: &MotionPlayer, study: &MotionStudy) -> Element<'a, M
         tooltip::Position::FollowCursor,
     );
     Row::new()
-        .spacing(10)
+        .spacing(crate::ui::space().space_xs)
         .align_y(cosmic::iced::Alignment::Center)
         .push(play)
         .push(scrub)
@@ -311,7 +313,7 @@ fn controls_row<'a>(player: &MotionPlayer, study: &MotionStudy) -> Element<'a, M
 /// law) — and, when the state carries collisions, the warning glyph and
 /// the joined pairs in red.
 fn state_row<'a>(study: &MotionStudy, state: &StudyState) -> Element<'a, Message> {
-    let mut row = Row::new().spacing(12);
+    let mut row = Row::new().spacing(crate::ui::space().space_xs);
     if let Some(label) = &state.label {
         row = row.push(
             text(label.clone())
@@ -335,7 +337,7 @@ fn state_row<'a>(study: &MotionStudy, state: &StudyState) -> Element<'a, Message
     if !state.collisions.is_empty() {
         row = row.push(
             Row::new()
-                .spacing(4)
+                .spacing(crate::ui::space().space_xxxs)
                 .align_y(cosmic::iced::Alignment::Center)
                 .push(icon(
                     Symbol::ExclamationmarkTriangleFill,

@@ -252,12 +252,15 @@ impl Viewport {
 /// Whether the status bar of a drawing pane `width` wide holds "Open in Viewer" as words on its one line, beside
 /// the page picker showing `page`, where there is one. The widths are those of the small text and the glyphs.
 pub fn label_fits(width: f32, label: &str, page: Option<&str>) -> bool {
-    const REST: f32 = 165.0;
+    // the text and gaps, three buttons around glyphs of 13 px, and what the
+    // density adds to the page buttons and the padding
+    let spare = f32::from(crate::ui::space().space_xxs) - 8.0;
+    let rest = 204.0 + 5.0 * (crate::ui::control_height() - 32.0) + 4.0 * spare;
     const PICKER: f32 = 80.0;
     const LETTER: f32 = 6.5;
     let letters = |text: &str| text.chars().count() as f32 * LETTER;
     let picker = page.map_or(0.0, |title| PICKER + letters(title));
-    width >= REST + letters(label) + picker
+    width >= rest + letters(label) + picker
 }
 
 /// The wheel step factor `exp(clamp(−pixels·0.0025, ±0.2))`
@@ -1144,7 +1147,7 @@ impl SchematicPane {
     fn view_status_bar(&self) -> Element<'_, Message> {
         container(responsive(move |size: Size| self.status_bar(size.width)))
             // The rule and the bar below it.
-            .height(Length::Fixed(29.0))
+            .height(Length::Fixed(1.0 + bar_height()))
             .into()
     }
 
@@ -1157,7 +1160,7 @@ impl SchematicPane {
             String::new()
         };
         let mut controls = Row::new()
-            .spacing(crate::ui::BAR_ITEM_SPACING)
+            .spacing(crate::ui::space().space_xxxs)
             .align_y(Alignment::Center);
         if pages > 1 {
             controls = controls.push(self.page_picker());
@@ -1204,10 +1207,10 @@ impl SchematicPane {
             )
         });
         let bar = Row::new()
-            .spacing(8)
+            .spacing(crate::ui::space().space_xxs)
             .align_y(Alignment::Center)
-            .height(Length::Fixed(28.0))
-            .padding([0.0, 8.0])
+            .height(Length::Fixed(bar_height()))
+            .padding([0, crate::ui::space().space_xxs])
             .push(controls)
             .push(Space::new().width(Length::Fill))
             .push(
@@ -1267,7 +1270,6 @@ impl SchematicPane {
             Message::SelectPage,
         );
         Row::new()
-            .spacing(2)
             .align_y(Alignment::Center)
             .push(button::icon(
                 Symbol::ChevronLeft,
@@ -1278,8 +1280,6 @@ impl SchematicPane {
                 (index > 0).then_some(Message::PrevPage),
             ))
             .push(menu)
-            // the menu face's chevron sits 10 px from "next" upstream
-            .push(Space::new().width(PICKER_NEXT_GAP))
             .push(button::icon(
                 Symbol::ChevronRight,
                 13.0,
@@ -1292,9 +1292,10 @@ impl SchematicPane {
     }
 }
 
-/// Extra space between the page menu and the next-page button, on top of
-/// the row's 2 px spacing on either side.
-const PICKER_NEXT_GAP: f32 = 2.0;
+/// The bar under the sheet, below its rule: a button and a little room.
+fn bar_height() -> f32 {
+    crate::ui::control_height() + f32::from(crate::ui::space().space_xxxs)
+}
 
 /// The pane's backdrop behind the page (upstream
 /// `.underPageBackgroundColor`). Light: the window base pressed 26 %

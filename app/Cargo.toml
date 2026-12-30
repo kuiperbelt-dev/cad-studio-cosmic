@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 libcosmic.workspace = true
+cosmic-ext-log = { path = "../vendor/cosmic-ext-log" }
 engine = { path = "../engine" }
 viewer = { path = "../viewer" }
 # the pane's pose wiring writes per-part translation matrices (the

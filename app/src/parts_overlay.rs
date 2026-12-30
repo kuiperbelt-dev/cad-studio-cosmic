@@ -45,11 +45,15 @@ type Text<'a> = cosmic::iced::widget::Text<'a, cosmic::theme::Theme, cosmic::Ren
 const PANEL_WIDTH: f32 = 250.0;
 /// The part list's height cap (PartsOverlay.swift:87).
 const LIST_MAX_HEIGHT: f32 = 220.0;
-/// One group row: a 16 px callout line plus 2 px vertical padding each
-/// side (PartsOverlay.swift:131), rows 2 px apart (:81). Fixed, so the
-/// list's scroll height is exact.
-const ROW_HEIGHT: f32 = 20.0;
-const ROW_SPACING: f32 = 2.0;
+/// A group row is pressed, so it is a button high. Known before drawing,
+/// so the list's scroll height is exact.
+fn row_height() -> f32 {
+    crate::ui::control_height()
+}
+
+fn row_spacing() -> f32 {
+    f32::from(crate::ui::space().space_xxxs)
+}
 /// The problems of a plate named one by one.
 const PROBLEM_LINES: usize = 3;
 /// The overlays float on a material.
@@ -84,7 +88,7 @@ pub fn view_parts_panel<'a>(
     // collapse same-base parts into one row.
     let parts_count: usize = groups.iter().map(|g| g.members.len()).sum();
     let mut panel = Column::new()
-        .spacing(8)
+        .spacing(crate::ui::space().space_xxs)
         .push(header(tools, groups))
         .push(printer_rows(printer));
     if !tools.collapsed {
@@ -126,7 +130,7 @@ fn card<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message, cosmic::Theme> {
     container(content)
-        .padding(10)
+        .padding(crate::ui::space().space_xs)
         .width(Length::Fixed(PANEL_WIDTH))
         .class(surface::card(Corner::S, Shadow::Overlay { radius: 6.0 }))
 }
@@ -148,9 +152,9 @@ fn printer_rows(printer: Option<&Printer>) -> Element<'static, Message> {
         .size(typography::BODY)
         .class(Tone::Primary.text(BACKDROP));
     Row::new()
-        .spacing(8)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
-        .height(Length::Fixed(ROW_HEIGHT))
+        .height(Length::Fixed(row_height()))
         .push(label)
         .push(button::with_help(
             open,
@@ -170,7 +174,7 @@ pub fn view_printer_card(printer: Option<&Printer>) -> Element<'static, Message>
 /// toggles `collapsed` (PartsOverlay.swift:57-77).
 fn header(tools: &ViewerTools, groups: &[PartGroup]) -> Element<'static, Message> {
     let mut label = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(icon(Symbol::SquareStack3dUp, 16.0, Tone::Primary, BACKDROP))
         .push(
@@ -249,7 +253,7 @@ fn plate_picker(
     container(control)
         .width(Length::Fill)
         .align_x(Alignment::End)
-        .height(Length::Fixed(ROW_HEIGHT))
+        .height(Length::Fixed(row_height()))
         .into()
 }
 
@@ -273,7 +277,7 @@ fn explode_row(tools: &ViewerTools) -> Element<'static, Message> {
         Length::Fill,
     );
     Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(icon(
             Symbol::ArrowDownRightAndArrowUpLeft,
@@ -306,7 +310,7 @@ fn part_list(
     effective: PartsLayout,
 ) -> Element<'static, Message> {
     let exploded = effective == PartsLayout::Exploded;
-    let mut rows = Column::new().spacing(ROW_SPACING);
+    let mut rows = Column::new().spacing(row_spacing());
     for group in groups {
         rows = rows.push(group_row(tools, group, exploded));
     }
@@ -319,7 +323,7 @@ fn part_list(
 /// The list's height: every row plus the gaps between them, capped.
 fn list_height(rows: usize) -> f32 {
     let rows = rows as f32;
-    (rows * ROW_HEIGHT + (rows - 1.0).max(0.0) * ROW_SPACING).min(LIST_MAX_HEIGHT)
+    (rows * row_height() + (rows - 1.0).max(0.0) * row_spacing()).min(LIST_MAX_HEIGHT)
 }
 
 /// One group row (PartsOverlay.swift:91-135): color dot, name (dimmed
@@ -331,7 +335,7 @@ fn group_row(tools: &ViewerTools, group: &PartGroup, exploded: bool) -> Element<
     let is_hidden = tools.hidden.contains(&group.name);
     let is_attached = tools.attached.contains(&group.name);
     let mut cluster = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(color_dot(group.color, 9.0))
         .push(
@@ -356,9 +360,9 @@ fn group_row(tools: &ViewerTools, group: &PartGroup, exploded: bool) -> Element<
     }
     let name = group.name.clone();
     let mut row = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
-        .height(Length::Fixed(ROW_HEIGHT))
+        .height(Length::Fixed(row_height()))
         .push(
             mouse_area(
                 container(cluster)
@@ -473,9 +477,9 @@ pub fn problem_lines(
 }
 
 fn problem_list(lines: Vec<String>) -> Element<'static, Message> {
-    let text_column = lines
-        .into_iter()
-        .fold(Column::new().spacing(4), |column, line| {
+    let text_column = lines.into_iter().fold(
+        Column::new().spacing(crate::ui::space().space_xxxs),
+        |column, line| {
             column.push(
                 text(line)
                     .size(typography::CAPTION)
@@ -483,9 +487,10 @@ fn problem_list(lines: Vec<String>) -> Element<'static, Message> {
                     .wrapping(Wrapping::Word)
                     .width(Length::Fill),
             )
-        });
+        },
+    );
     Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .push(icon(
             Symbol::ExclamationmarkTriangleFill,
             13.0,
@@ -552,7 +557,7 @@ pub fn view_measure_badge(points: &[[f32; 3]], unit: MeasurementUnit) -> Element
         body
     };
     container(body)
-        .padding([5.0, 10.0])
+        .padding([crate::ui::space().space_xxxs, crate::ui::space().space_xs])
         .class(surface::material_fill(Corner::Capsule))
         .into()
 }
@@ -564,7 +569,7 @@ const NOTICE_WIDTH: f32 = 340.0;
 /// A short notice over the canvas, in the measure badge's capsule.
 pub fn view_notice(message: String) -> Element<'static, Message> {
     container(text(message).size(12).class(Tone::Primary.text(BACKDROP)))
-        .padding([5.0, 10.0])
+        .padding([crate::ui::space().space_xxxs, crate::ui::space().space_xs])
         .max_width(NOTICE_WIDTH)
         .class(surface::material_fill(Corner::Capsule))
         .into()
@@ -574,12 +579,12 @@ pub fn view_notice(message: String) -> Element<'static, Message> {
 /// on.
 pub fn view_not_built<M: Clone + 'static>(fix: M, back: M) -> Element<'static, M> {
     let buttons = Row::new()
-        .spacing(8)
+        .spacing(crate::ui::space().space_xxs)
         .push(crate::ui::button::push(fl!("not-built-fix"), Some(fix)))
         .push(crate::ui::button::push(fl!("not-built-back"), Some(back)));
     container(
         Column::new()
-            .spacing(8)
+            .spacing(crate::ui::space().space_xxs)
             .align_x(cosmic::iced::Alignment::Center)
             .push(
                 text(fl!("not-built-line"))
@@ -588,7 +593,7 @@ pub fn view_not_built<M: Clone + 'static>(fix: M, back: M) -> Element<'static, M
             )
             .push(buttons),
     )
-    .padding(10)
+    .padding(crate::ui::space().space_xs)
     .class(surface::material_fill(Corner::M))
     .into()
 }
@@ -626,7 +631,7 @@ pub fn view_section_controls(tools: &ViewerTools) -> Element<'static, Message> {
         width,
     );
     let row = Row::new()
-        .spacing(10)
+        .spacing(crate::ui::space().space_xs)
         .align_y(Alignment::Center)
         .push(axes)
         .push(with_rail_ends(
@@ -637,7 +642,7 @@ pub fn view_section_controls(tools: &ViewerTools) -> Element<'static, Message> {
             ),
             width,
         ));
-    container(row.padding([6.0, 12.0]))
+    container(row.padding([crate::ui::space().space_xxs, crate::ui::space().space_xs]))
         .class(surface::material_fill(Corner::Capsule))
         .into()
 }

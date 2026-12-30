@@ -9,7 +9,7 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// How often to draw again during a shortage, so that what did not fit is
 /// tried again.
@@ -65,7 +65,7 @@ impl Resting {
         self.until.insert(item, now + REST);
         if self.last_log.is_none_or(|at| now - at >= LOG_EVERY) {
             self.last_log = Some(now);
-            log(format_args!("not enough graphics memory for {item:?}"));
+            cosmic_ext_log::warning!("graphics-memory", "Not enough graphics memory for {item:?}");
         }
     }
 }
@@ -157,13 +157,6 @@ impl std::fmt::Debug for ShortageSignal {
     }
 }
 
-fn log(message: std::fmt::Arguments<'_>) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64());
-    eprintln!("[{now:.3}] viewer: {message}");
-}
-
 /// Keep the app running when an allocation outside [`guarded`] fails. iced
 /// keeps the unusable resource, so its window may stay blank until it is
 /// reopened, but the other windows and any running agent carry on. Errors
@@ -174,7 +167,7 @@ pub fn install_handler(device: &wgpu::Device) {
     device.on_uncaptured_error(Arc::new(uncaptured_handler()));
     device.set_device_lost_callback(|reason, message| {
         if reason != wgpu::DeviceLostReason::Destroyed {
-            log(format_args!("the graphics device is lost: {message}"));
+            cosmic_ext_log::error!("graphics-lost", "The graphics device is lost");
             panic!("graphics device lost: {message}");
         }
     });
@@ -200,7 +193,8 @@ fn uncaptured_handler() -> impl Fn(wgpu::Error) + Send + Sync + 'static {
             } else {
                 "error after graphics memory ran out"
             };
-            log(format_args!("{what}: {error}{cause}"));
+            cosmic_ext_log::warning!("graphics-memory", "A drawing failed: {what}");
+            cosmic_ext_log::debug!("graphics-memory", "{error}{cause}");
         }
     }
 }

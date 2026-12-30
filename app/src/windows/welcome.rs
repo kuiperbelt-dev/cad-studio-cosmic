@@ -136,7 +136,7 @@ pub mod new_project {
                     Some(Message::Printer(printer_choice::Message::Close)),
                 ));
             let stack = Column::new()
-                .spacing(12)
+                .spacing(crate::ui::space().space_xs)
                 .align_x(Alignment::Center)
                 .push(card)
                 .push(back);
@@ -144,13 +144,13 @@ pub mod new_project {
         }
         let valid = sheet.validation_error().is_none();
         let mut stack = Column::new()
-            .spacing(16)
+            .spacing(crate::ui::space().space_s)
             .push(typography::headline(text(fl!(
                 "scegli-le-opzioni-per-il-nuovo-progetto"
             ))))
             .push(
                 Row::new()
-                    .spacing(8)
+                    .spacing(crate::ui::space().space_xxs)
                     .align_y(Alignment::Center)
                     .push(text(fl!("nome-progetto-2")))
                     .push(
@@ -189,7 +189,7 @@ pub mod new_project {
                     fl!("avanti"),
                     valid.then_some(Message::Advance),
                 ))
-                .spacing(ui::button::ACTION_GAP),
+                .spacing(ui::button::action_gap()),
         );
         ui::surface::sheet_card(stack, 460.0)
     }
@@ -288,7 +288,7 @@ impl Welcome {
                     text(crate::windows::about::version_text())
                         .class(Tone::Secondary.text(Backdrop::Plain)),
                 )
-                .padding([2, 0, 0, 0]),
+                .padding([f32::from(crate::ui::space().space_xxxs), 0.0, 0.0, 0.0]),
             )
             .push_maybe(self.installed.as_ref().map(|version| {
                 container(
@@ -298,7 +298,7 @@ impl Welcome {
                         .class(Tone::Primary.text(Backdrop::Plain)),
                 )
                 .max_width(320.0)
-                .padding([8, 0, 0, 0])
+                .padding([f32::from(crate::ui::space().space_xxs), 0.0, 0.0, 0.0])
             }))
             .push(Space::new().height(Length::Fill))
             .push(action_button(
@@ -306,7 +306,7 @@ impl Welcome {
                 fl!("crea-nuovo-progetto"),
                 Message::NewProject,
             ))
-            .push(Space::new().height(8))
+            .push(Space::new().height(crate::ui::space().space_xxs))
             .push(action_button(
                 Symbol::Folder,
                 fl!("apri-progetto-esistente"),
@@ -320,7 +320,7 @@ impl Welcome {
                 Backdrop::Plain,
                 Some(Message::About),
             ))
-            .push(Space::new().height(12))
+            .push(Space::new().height(crate::ui::space().space_xs))
             .width(Length::Fill)
             .align_x(Alignment::Center);
 
@@ -360,7 +360,9 @@ impl Welcome {
         } else {
             // the sidebar list's insets: rows start 16 px in, the first
             // 17 px down, 46 px apart
-            let mut rows = Column::new().spacing(2).padding([12, 10]);
+            let mut rows = Column::new()
+                .spacing(crate::ui::space().space_xxxs)
+                .padding([crate::ui::space().space_xs, crate::ui::space().space_xs]);
             for (index, path) in recents.iter().enumerate() {
                 rows = rows.push(self.recent_row(index, path));
             }
@@ -428,12 +430,12 @@ impl Welcome {
         };
 
         let row = Row::new()
-            .spacing(10)
+            .spacing(crate::ui::space().space_xs)
             .align_y(Alignment::Center)
             .push(thumbnail)
             .push(
                 Column::new()
-                    .spacing(2)
+                    .spacing(crate::ui::space().space_xxxs)
                     // the labels need explicit classes: they sit under a
                     // plain button, which hands its content no text color
                     .push(
@@ -449,7 +451,7 @@ impl Welcome {
                             .class(Tone::Secondary.text(Backdrop::Plain)),
                     ),
             )
-            .padding([3, 6])
+            .padding([ui::space().space_xxxs, ui::space().space_xxs])
             .width(Length::Fill);
 
         let open = Message::OpenRecent(path.to_path_buf());
@@ -521,7 +523,7 @@ pub fn abbreviate_tilde(path: &Path) -> String {
 /// small control radius.
 fn action_button<'a>(symbol: Symbol, label: String, message: Message) -> Element<'a, Message> {
     let face = Row::new()
-        .spacing(10)
+        .spacing(crate::ui::space().space_xs)
         .align_y(Alignment::Center)
         .push(ui::icon::in_cell(
             symbol,
@@ -536,8 +538,8 @@ fn action_button<'a>(symbol: Symbol, label: String, message: Message) -> Element
                 .class(Tone::Primary.text(Backdrop::Plain)),
         )
         .push(Space::new().width(Length::Fill))
-        .padding([0, 12])
-        .height(40)
+        .padding([0, ui::space().space_xs])
+        .height(ui::control_height() + f32::from(ui::space().space_xxs))
         .width(Length::Fill);
     ui::button::borderless(
         container(face).class(ui::surface::fill(

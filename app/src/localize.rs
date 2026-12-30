@@ -43,8 +43,8 @@ pub fn localize() {
     SELECTION.get_or_init(|| {
         let localizer = localizer();
         let requested_languages = i18n_embed::DesktopLanguageRequester::requested_languages();
-        if let Err(error) = localizer.select(&requested_languages) {
-            eprintln!("cad-studio: language selection failed: {error}");
+        if localizer.select(&requested_languages).is_err() {
+            cosmic_ext_log::warning!("language-failed", "The language could not be loaded");
         }
     });
 }
@@ -57,8 +57,8 @@ pub fn select(language: &str) {
         .parse::<i18n_embed::unic_langid::LanguageIdentifier>()
         .expect("a valid language tag");
     SELECTION.get_or_init(|| ());
-    if let Err(error) = i18n_embed::select(&*LANGUAGE_LOADER, &Localizations, &[tag]) {
-        eprintln!("cad-studio: language selection failed: {error}");
+    if i18n_embed::select(&*LANGUAGE_LOADER, &Localizations, &[tag]).is_err() {
+        cosmic_ext_log::warning!("language-failed", "The language could not be loaded");
     }
 }
 
@@ -74,8 +74,8 @@ pub fn localize_with_override(language: Option<&str>) {
     }) {
         Some(tag) => {
             SELECTION.get_or_init(|| ());
-            if let Err(error) = i18n_embed::select(&*LANGUAGE_LOADER, &Localizations, &[tag]) {
-                eprintln!("cad-studio: language selection failed: {error}");
+            if i18n_embed::select(&*LANGUAGE_LOADER, &Localizations, &[tag]).is_err() {
+                cosmic_ext_log::warning!("language-failed", "The language could not be loaded");
             }
         }
         None => localize(),

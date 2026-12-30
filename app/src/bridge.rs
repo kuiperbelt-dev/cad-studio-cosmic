@@ -788,7 +788,7 @@ impl Bridge {
             // error without a process ever running
             Err(err) => {
                 let mut pipeline = self.pipeline();
-                crate::settings_store::log(&format!("the build could not start: {err}"));
+                cosmic_ext_log::error!("build-failed", "The build could not be started");
                 pipeline.build_error = Some(err.to_string());
                 pipeline.activity =
                     Activity::Failed(fl!("la-compilazione-di-model-py-non-riuscita"));
@@ -848,6 +848,7 @@ impl Bridge {
                 Ok(())
             }
             Err(err) => {
+                cosmic_ext_log::error!("restore-failed", "A version could not be restored");
                 let mut pipeline = self.pipeline();
                 pipeline.build_error = Some(err);
                 pipeline.activity = Activity::Failed(fl!(
@@ -1168,6 +1169,30 @@ enum BuildEnd {
     Closed,
     /// The bridge handle was dropped mid-build; the driver exits.
     Shutdown,
+}
+
+/// A turn that did not succeed, by what went wrong; the agent's own words
+/// stay out of the log.
+fn log_turn(outcome: &TurnOutcome) {
+    let why = match outcome {
+        TurnOutcome::Failed { auth: true, .. } => "a sign-in is needed".to_string(),
+        TurnOutcome::Failed { exit_code, .. } => format!("exit code {exit_code:?}"),
+        TurnOutcome::AgentMissing => "the agent was not found".to_string(),
+        TurnOutcome::StartFailed { .. } => "the agent could not be started".to_string(),
+        _ => return,
+    };
+    cosmic_ext_log::error!("turn-failed", "The agent's turn failed: {why}");
+}
+
+/// A build that failed; of the script's output only the number of lines.
+fn log_build(outcome: &BuildOutcome) {
+    if let BuildOutcome::Failed { output, .. } = outcome {
+        cosmic_ext_log::error!(
+            "build-failed",
+            "The model did not build, {} lines of output",
+            output.lines().count()
+        );
+    }
 }
 
 /// The driver's phase: idle, draining a turn, draining a build, or in the
@@ -1686,6 +1711,7 @@ impl Drive {
                     activity::next(Signal::ToolOpened(&title), false, transcript.engine);
             }
             if let EngineEvent::TurnFinished(outcome) = &event {
+                log_turn(outcome);
                 let succeeded = matches!(outcome, TurnOutcome::Success { .. });
                 // the terminal saves BEFORE it forwards: a consumer that saw
                 // the TurnFinished message can read chat.json and the turn's
@@ -1797,6 +1823,7 @@ impl Drive {
             },
             BuildEnd::Shutdown => unreachable!("the run loop handles shutdown"),
         };
+        log_build(&outcome);
         let succeeded = matches!(outcome, BuildOutcome::Success);
         // the build after a turn is the turn's last step
         let ended = self.end_turn(match (&outcome, closed) {

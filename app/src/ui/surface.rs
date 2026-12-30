@@ -214,7 +214,7 @@ pub fn sheet() -> cosmic::theme::Container<'static> {
 /// (SwiftUI's sheet padding).
 pub fn sheet_card<'a, M: 'a>(content: impl Into<Element<'a, M>>, width: f32) -> Element<'a, M> {
     container(content)
-        .padding(20)
+        .padding(crate::ui::space().space_m)
         .width(width)
         .class(sheet())
         .into()

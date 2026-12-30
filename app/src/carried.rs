@@ -19,9 +19,10 @@ pub const BEFORE: &str = engine::python::env::ID_BEFORE;
 pub fn take_over() {
     for (old, new) in folders(|name| std::env::var_os(name), dirs::config_dir()) {
         if let Err(error) = carry(&old, &new) {
-            eprintln!(
-                "{} cad-studio: the data of the earlier version was not taken over: {error}",
-                time::OffsetDateTime::now_utc()
+            cosmic_ext_log::warning!(
+                "data-not-carried",
+                "The data of the earlier version was not taken over: {:?}",
+                error.kind()
             );
         }
     }

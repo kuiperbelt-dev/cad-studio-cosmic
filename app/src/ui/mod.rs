@@ -38,5 +38,24 @@ pub use icon::Symbol;
 pub use surface::Corner;
 pub use tone::{Backdrop, Tone};
 
-/// Space between the items of a pane's bottom bar (upstream's 8, widened to 12).
-pub const BAR_ITEM_SPACING: f32 = 12.0;
+/// The theme's spacing tokens, as the person's density sets them.
+pub use cosmic::theme::spacing as space;
+
+/// The least side of anything that is clicked.
+pub const HIT: f32 = 24.0;
+
+/// How tall a button of ours is: as COSMIC's own, never under [`HIT`].
+pub fn control_height() -> f32 {
+    f32::from(space().space_l).max(HIT)
+}
+
+/// `content`, centered in a row at least `height` px tall.
+pub fn min_height<'a, M: 'a>(
+    content: impl Into<cosmic::Element<'a, M>>,
+    height: f32,
+) -> cosmic::widget::Row<'a, M, cosmic::Theme> {
+    cosmic::widget::Row::new()
+        .align_y(cosmic::iced::Alignment::Center)
+        .push(content.into())
+        .push(cosmic::widget::Space::new().height(height))
+}
