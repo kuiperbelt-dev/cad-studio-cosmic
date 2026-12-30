@@ -1762,13 +1762,12 @@ impl ViewerPane {
                     self.study = None;
                     self.motion_error = None;
                 }
-                Err(why) => {
+                Err(_) => {
                     self.study = None;
                     cosmic_ext_log::warning!(
                         "animation-invalid",
                         "The animation file of a project is not valid"
                     );
-                    cosmic_ext_log::debug!("animation-invalid", "{why}");
                     self.motion_error = Some(fl!("animation-json-non-valido"));
                 }
             }
