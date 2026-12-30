@@ -392,7 +392,11 @@ impl Application for CadStudio {
             Message::ToggleShortcuts => self.toggle_shortcuts(),
             Message::OpenUrl(url) => {
                 if let Err(e) = std::process::Command::new("xdg-open").arg(&url).spawn() {
-                    eprintln!("cad-studio: cannot open {url}: {e}");
+                    cosmic_ext_log::error!(
+                        "open-failed",
+                        "A link could not be opened: {:?}",
+                        e.kind()
+                    );
                 }
                 Task::none()
             }
@@ -1868,7 +1872,7 @@ impl CadStudio {
             // ProjectWindow.swift:16-22, 42-44: the window opens on the
             // "Impossibile aprire il progetto" view carrying the error; no
             // recent is added and the welcome window stays
-            eprintln!("cad-studio: cannot open {}: {why}", root.display());
+            cosmic_ext_log::error!("project-open-failed", "A project could not be opened");
             return self.open_load_error(crate::engine_text::project_store_error(&why));
         }
         let (window, bridge_task) = ProjectWindow::new(root.clone(), &self.settings);

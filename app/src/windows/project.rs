@@ -1141,8 +1141,12 @@ impl ProjectWindow {
                     Message::Tick
                 })
             }
-            None if self.is_busy() => self.notice(fl!("esportazione-non-riuscita")),
+            None if self.is_busy() => {
+                log_export_failed();
+                self.notice(fl!("esportazione-non-riuscita"))
+            }
             None => {
+                log_export_failed();
                 self.set_activity(Activity::Failed(fl!("esportazione-non-riuscita")));
                 Task::none()
             }
@@ -2684,6 +2688,10 @@ fn recent_menu_entries(recents: &[PathBuf]) -> Vec<cosmic::widget::menu::Item<Fi
     };
     entries.push(clear);
     entries
+}
+
+fn log_export_failed() {
+    cosmic_ext_log::error!("export-failed", "A project could not be exported");
 }
 
 /// accessible name.

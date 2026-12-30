@@ -705,6 +705,11 @@ impl SetupSheetState {
                 self.received = None;
             }
             EnvEvent::Finished(Err(failure)) => {
+                cosmic_ext_log::error!(
+                    "setup-failed",
+                    "The modeling tools could not be set up, {} lines of output",
+                    self.log.lines().count()
+                );
                 self.state = EnvState::Failed(crate::engine_text::env_failure(failure));
             }
         }
