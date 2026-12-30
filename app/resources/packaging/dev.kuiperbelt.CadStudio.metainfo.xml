@@ -56,7 +56,16 @@
   <content_rating type="oars-1.1"/>
   <launchable type="desktop-id">dev.kuiperbelt.CadStudio.desktop</launchable>
   <releases>
-    <release version="@CARGO_PKG_VERSION@" date="2026-12-27">
+    <release version="@CARGO_PKG_VERSION@" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Restore and Send Now are buttons</li>
+          <li>Buttons and spacing follow the density set in COSMIC</li>
+          <li>Problems are written to the system log</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.4.2" date="2026-12-27">
       <description>
         <ul>
           <li>The first setup downloads what it needs, shows how far it is, and can be canceled.</li>

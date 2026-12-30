@@ -1,6 +1,6 @@
 # CAD Studio changelog
 
-## 1.4.3 (not released yet)
+## 1.4.3 (2026-12-30)
 
 - Restore and Send Now are buttons.
 - Buttons and spacing follow the density set in COSMIC.
