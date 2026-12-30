@@ -1459,17 +1459,24 @@ impl ViewerPane {
             .width(Length::Fill)
             .height(Length::Fill)
             .push(content);
+        // notices stand clear of the controls floating at the bottom
+        let lift =
+            ui::control_height() + f32::from(2 * ui::space().space_xxs + ui::space().space_xs);
         if self.memory_short && !self.scene.scene.parts.is_empty() {
             let notice = parts_overlay::view_notice(fl!("memoria-grafica-insufficiente"));
-            stack = stack.push(bottom_center(container(notice).padding([60, 10])));
+            stack = stack.push(bottom_center(container(notice).padding([lift, 10.0])));
         }
         if let Some(notice) = &self.notice {
             let notice = parts_overlay::view_notice(notice.clone());
-            stack = stack.push(bottom_center(container(notice).padding([100, 10])));
+            stack = stack.push(bottom_center(
+                container(notice).padding([lift + 40.0, 10.0]),
+            ));
         }
         if self.shows_measure_badge() {
             let badge = parts_overlay::view_measure_badge(&self.tools.measure_points, self.unit);
-            stack = stack.push(top_center(container(badge).padding(10)));
+            stack = stack.push(top_center(
+                container(badge).padding(crate::ui::space().space_xs),
+            ));
         }
         if self.shows_parts_panel() {
             let groups = arrangement::groups(&self.model_parts);
@@ -1494,7 +1501,12 @@ impl ViewerPane {
             );
             stack = stack.push(
                 Row::new()
-                    .push(container(panel).padding([32.0, 0.0, 0.0, 10.0]))
+                    .push(container(panel).padding([
+                        f32::from(crate::ui::space().space_l),
+                        0.0,
+                        0.0,
+                        f32::from(crate::ui::space().space_xs),
+                    ]))
                     .push(Space::new().width(Length::Fill))
                     .width(Length::Fill),
             );
@@ -1504,14 +1516,23 @@ impl ViewerPane {
             let card = parts_overlay::view_printer_card(
                 self.project_prints_on().map(|(printer, _)| printer),
             );
-            stack = stack.push(container(card).padding([32.0, 0.0, 0.0, 10.0]));
+            stack = stack.push(container(card).padding([
+                f32::from(crate::ui::space().space_l),
+                0.0,
+                0.0,
+                f32::from(crate::ui::space().space_xs),
+            ]));
         }
         if overlay.as_ref().is_some_and(|ctx| ctx.not_built) {
             let line = parts_overlay::view_not_built(
                 Message::Parameters(parameters_view::Message::FixBuild),
                 Message::Parameters(parameters_view::Message::GoBack),
             );
-            stack = stack.push(bottom_center(container(line).padding([10, 10])));
+            stack =
+                stack.push(bottom_center(container(line).padding([
+                    crate::ui::space().space_xs,
+                    crate::ui::space().space_xs,
+                ])));
         }
         if let Some(ctx) = overlay.filter(|_| self.show_parameters_overlay()) {
             let parameters = parameters_view::view_parameters(
@@ -1523,7 +1544,7 @@ impl ViewerPane {
             .map(Message::Parameters);
             let positioned = Row::new()
                 .push(Space::new().width(Length::Fill))
-                .push(container(parameters).padding(10))
+                .push(container(parameters).padding(crate::ui::space().space_xs))
                 .width(Length::Fill);
             stack = stack.push(positioned);
         }
@@ -1541,12 +1562,14 @@ impl ViewerPane {
         if let Some(controls) = motion {
             stack = stack.push(bottom_center(
                 container(controls)
-                    .padding(10)
+                    .padding(crate::ui::space().space_xs)
                     .align_x(cosmic::iced::alignment::Horizontal::Center),
             ));
         } else if self.shows_section_controls() {
             let controls = parts_overlay::view_section_controls(&self.tools);
-            stack = stack.push(bottom_center(container(controls).padding(10)));
+            stack = stack.push(bottom_center(
+                container(controls).padding(crate::ui::space().space_xs),
+            ));
         }
         Column::new()
             .push(stack)
@@ -2191,7 +2214,7 @@ impl ViewerPane {
     fn view_status_bar(&self, busy: bool) -> Element<'_, Message> {
         let parts_empty = self.scene.scene.parts.is_empty();
         let mut bar = Row::new()
-            .spacing(BAR_SPACING)
+            .spacing(ui::space().space_xxxs)
             .height(Length::Fill)
             .align_y(cosmic::iced::Alignment::Center)
             .push(self.preset_picker(parts_empty))
@@ -2264,9 +2287,9 @@ impl ViewerPane {
                     .class(Tone::Secondary.text(BACKDROP)),
             );
         let row = container(bar)
-            .padding([0.0, BAR_PADDING])
+            .padding([0, ui::space().space_xxs])
             .width(Length::Fill)
-            .height(Length::Fixed(BAR_HEIGHT));
+            .height(Length::Fixed(bar_height()));
         container(
             Column::new()
                 .push(ui::surface::divider())
@@ -2580,7 +2603,7 @@ fn preset_label(preset: Preset) -> String {
 /// dots, 3 pt apart, for the first twelve distinct colors; the tooltip
 /// carries the count label (the a11y stand-in).
 fn view_legend(colors: &[[u8; 3]]) -> Element<'static, Message> {
-    let mut dots = Row::new().spacing(3);
+    let mut dots = Row::new().spacing(ui::space().space_xxxs);
     for color in legend_dots(colors) {
         dots = dots.push(parts_overlay::color_dot(Some(*color), 10.0));
     }
@@ -2604,9 +2627,10 @@ const MSAA_SAMPLES: u32 = 4;
 
 const PRESETS: [Preset; 4] = [Preset::Iso, Preset::Front, Preset::Top, Preset::Right];
 
-const BAR_HEIGHT: f32 = 28.0;
-const BAR_PADDING: f32 = 8.0;
-const BAR_SPACING: f32 = ui::BAR_ITEM_SPACING;
+/// The bar under the viewport: a button and a little room.
+fn bar_height() -> f32 {
+    ui::control_height() + f32::from(ui::space().space_xxxs)
+}
 /// PaneStatusBar's `.system(size: 11)`.
 const BAR_FONT_SIZE: f32 = crate::typography::scaled(11.0);
 const TOGGLE_CELL: f32 = 14.0;
@@ -2632,8 +2656,10 @@ fn tool_toggle(
 ) -> Element<'static, Message> {
     let tone = ui::button::content_tone(if on { Tone::Accent } else { Tone::Secondary }, &message);
     let cell = container(icon(symbol, TOGGLE_CELL, tone, BACKDROP))
-        .width(Length::Fixed(TOGGLE_CELL))
-        .height(Length::Fixed(BAR_HEIGHT))
+        // a button high; no wider than at standard density, so the bar fits
+        .width(Length::Fixed(ui::control_height().min(32.0)))
+        .height(Length::Fixed(ui::control_height()))
+        .align_x(cosmic::iced::alignment::Horizontal::Center)
         .align_y(cosmic::iced::alignment::Vertical::Center);
     ui::button::with_help(
         ui::button::borderless(cell, message).description(title),

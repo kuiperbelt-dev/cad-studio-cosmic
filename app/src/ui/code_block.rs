@@ -19,7 +19,7 @@ use crate::typography;
 /// `.system(size: 11)` mono on its 14 pt line.
 const SIZE: f32 = typography::SMALL_CONTROL;
 const LINE_HEIGHT: f32 = typography::scaled(14.0);
-/// The copy glyph's cell.
+/// The copy glyph's height.
 const COPY_GLYPH: f32 = 12.0;
 
 /// `code` as a code block, cut to `line_limit` lines when given (SwiftUI
@@ -39,22 +39,23 @@ pub fn code_block<'a, M: Clone + 'a>(
         .font(cosmic::font::mono())
         .wrapping(Wrapping::None)
         .class(Tone::Primary.text(Backdrop::Plain));
+    let room = f32::from(super::space().space_xxs);
     let scroller = cosmic::widget::scrollable::horizontal(container(text).padding([
-        8.0,
-        8.0 + 24.0,
-        8.0,
-        8.0,
+        room,
+        room + super::HIT,
+        room,
+        room,
     ]))
     .width(Length::Fill);
     let copy = super::button::with_help(
         button::custom(icon::in_cell(
             Symbol::DocOnDoc,
             COPY_GLYPH,
-            COPY_GLYPH,
+            super::HIT,
             Tone::Secondary,
             Backdrop::Plain,
         ))
-        .padding(3)
+        .padding(0)
         .class(cosmic::theme::Button::Icon)
         .on_press(on_copy)
         .name(fl!("copia")),
@@ -70,7 +71,7 @@ pub fn code_block<'a, M: Clone + 'a>(
         )),
         container(copy)
             .width(Length::Fill)
-            .padding(3)
+            .padding(super::space().space_xxxs)
             .align_x(Horizontal::Right),
     ]
     .into()

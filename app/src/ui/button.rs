@@ -13,9 +13,10 @@ use super::surface::Corner;
 use super::tone::{Backdrop, HELD, HOVER, PRESS, Tone, wash};
 use crate::typography;
 
-/// Between a sheet's or dialog's action buttons (an `HStack`'s default
-/// spacing).
-pub const ACTION_GAP: f32 = 8.0;
+/// Between a sheet's or dialog's action buttons.
+pub fn action_gap() -> u16 {
+    super::space().space_xxs
+}
 
 /// The tone a button's content draws in: `tone` while it has a message,
 /// tertiary while disabled.
@@ -75,12 +76,13 @@ pub fn held_wash(bordered: bool, corner: Corner, held: bool) -> cosmic::theme::B
     }
 }
 
-/// `content` as a borderless button: no padding, no fill.
+/// `content` as a borderless button: no padding, no fill, at least a
+/// button's height.
 pub fn borderless<'a, M: Clone + 'a>(
     content: impl Into<Element<'a, M>>,
     on_press: Option<M>,
 ) -> cosmic::widget::Button<'a, M> {
-    button::custom(content)
+    button::custom(super::min_height(content, super::control_height()))
         .padding(0)
         .class(plain())
         .on_press_maybe(on_press)
@@ -101,8 +103,8 @@ pub fn with_help<'a, M: 'a>(
 }
 
 /// An icon button (`Button { Image(systemName:) }.buttonStyle(.borderless)`):
-/// the bare glyph `height` px tall, the help string as tooltip and
-/// accessible name.
+/// the bare glyph `height` px tall in a square a button high, the help
+/// string as tooltip and accessible name.
 pub fn icon<M: Clone + 'static>(
     symbol: Symbol,
     height: f32,
@@ -112,7 +114,9 @@ pub fn icon<M: Clone + 'static>(
     on_press: Option<M>,
 ) -> Element<'static, M> {
     let tone = content_tone(tone, &on_press);
-    let body = borderless(icon::icon(symbol, height, tone, backdrop), on_press).name(help.clone());
+    let cell = super::control_height();
+    let glyph = icon::in_cell(symbol, height, cell, tone, backdrop);
+    let body = borderless(glyph, on_press).name(help.clone());
     with_help(body, help, tooltip::Position::Bottom)
 }
 
@@ -132,157 +136,40 @@ pub fn text<M: Clone + 'static>(
             .class(tone.text(backdrop)),
         on_press,
     )
+    .padding([0, super::space().space_xxs])
     .into()
 }
 
-/// The push button's padding: 20 px tall around body text, like
-/// upstream's form buttons (shots/upstream/settings-general.png, 1x).
-const PUSH_PADDING: [f32; 2] = [1.0, 9.0];
-
-/// How tall a regular push button lays out: its padding around one line
-/// of body text at cosmic's 1.4 line height.
-pub const PUSH_HEIGHT: f32 = typography::BODY * 1.4 + 2.0 * PUSH_PADDING[0];
-/// The push button's face in a dark theme: the `on` color at this alpha.
-/// macOS dark controls are a translucent white lift, so the face carries
-/// the surface under it (95 gray on a settings box, the orange wash on a
-/// chat error row in shots/upstream/*-dark.png).
-const PUSH_DARK_LIFT: f32 = 0.25;
-
-/// The push button face under `wash` (0 at rest, `HOVER`, `PRESS`): the
-/// lightest neutral in a light theme (macOS's white control) washed toward
-/// `on`; a translucent `on` lift in a dark one, more opaque as it is washed.
-fn push_face(theme: &cosmic::Theme, wash: f32) -> cosmic::iced::Color {
-    let cosmic = theme.cosmic();
-    let on: cosmic::iced::Color = cosmic.background(false).on.into();
-    if cosmic.is_dark {
-        cosmic::iced::Color {
-            a: PUSH_DARK_LIFT + wash,
-            ..on
-        }
-    } else {
-        super::tone::mix(cosmic.palette.neutral_0.into(), on, wash)
-    }
-}
-
-/// A push button's interaction state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PushState {
-    Rest,
-    Hover,
-    Press,
-    Disabled,
-}
-
-/// A push button's look in `role` and `state`: a plain one is the face, a
-/// separator hairline and the `on` wash on hover and press; an enabled
-/// default one is the theme's accent button face, a disabled one the
-/// plain face at rest.
-fn push_style(theme: &cosmic::Theme, role: PushRole, state: PushState) -> button::Style {
-    let mut style = button::Style::new();
-    style.border_radius = Corner::S.radius(theme);
-    let accent = &theme.cosmic().accent_button;
-    let accent_face = match (role, state) {
-        (PushRole::Default, PushState::Rest) => Some(accent.base),
-        (PushRole::Default, PushState::Hover) => Some(accent.hover),
-        (PushRole::Default, PushState::Press) => Some(accent.pressed),
-        _ => None,
-    };
-    if let Some(face) = accent_face {
-        style.background = Some(Background::Color(face.into()));
-        return style;
-    }
-    let wash = match state {
-        PushState::Hover => HOVER,
-        PushState::Press => PRESS,
-        PushState::Rest | PushState::Disabled => 0.0,
-    };
-    style.background = Some(Background::Color(push_face(theme, wash)));
-    style.border_width = 1.0;
-    style.border_color = Tone::Separator.color(theme, Backdrop::Plain);
-    style
-}
-
-/// The push button class for `role`.
-fn push_class(role: PushRole) -> cosmic::theme::Button {
-    cosmic::theme::Button::Custom {
-        active: Box::new(move |_, theme| push_style(theme, role, PushState::Rest)),
-        disabled: Box::new(move |theme| push_style(theme, role, PushState::Disabled)),
-        hovered: Box::new(move |_, theme| push_style(theme, role, PushState::Hover)),
-        pressed: Box::new(move |_, theme| push_style(theme, role, PushState::Press)),
-    }
+/// How tall a push button lays out.
+pub fn push_height() -> f32 {
+    f32::from(super::space().space_l)
 }
 
 /// Which push button: a plain one, or the sheet's default action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushRole {
-    /// `Button("…")`: the push face, primary label.
+    /// `Button("…")`: COSMIC's standard button.
     Plain,
-    /// `.keyboardShortcut(.defaultAction)` / `.borderedProminent`: the
-    /// accent face, the label on the accent.
+    /// `.keyboardShortcut(.defaultAction)` / `.borderedProminent`: COSMIC's
+    /// suggested button.
     Default,
 }
 
-/// The tone a push button's label draws in for `role`, enabled or not.
-pub fn push_label_tone<M>(role: PushRole, on_press: &Option<M>) -> Tone {
-    match role {
-        PushRole::Plain => content_tone(Tone::Primary, on_press),
-        PushRole::Default if on_press.is_some() => Tone::OnAccent,
-        PushRole::Default => Tone::Tertiary,
-    }
-}
-
-/// A form's push button (`Button("…")` in a grouped Form, macOS's
-/// bordered push style): `label` in body text on the push face; disabled
-/// without a message.
-pub fn push<'a, M: Clone + 'a>(label: String, on_press: Option<M>) -> Element<'a, M> {
+/// A form's push button (`Button("…")` in a grouped Form): COSMIC's own
+/// button; disabled without a message.
+pub fn push<'a, M: Clone + 'static>(label: String, on_press: Option<M>) -> Element<'a, M> {
     push_as(PushRole::Plain, label, on_press)
 }
 
 /// A push button in `role`: the sheets' Cancel / Continue rows put the
 /// [`PushRole::Default`] one last.
-pub fn push_as<'a, M: Clone + 'a>(
+pub fn push_as<'a, M: Clone + 'static>(
     role: PushRole,
     label: String,
     on_press: Option<M>,
 ) -> Element<'a, M> {
-    push_sized(role, PushSize::Regular, label, on_press)
-}
-
-/// A push button's control size: regular (body text) or
-/// `.controlSize(.small)` (the small control label in tighter padding,
-/// 18 px tall: the chat rows' action buttons).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PushSize {
-    Regular,
-    Small,
-}
-
-impl PushSize {
-    /// The label size and the padding around it.
-    pub const fn metrics(self) -> (f32, [f32; 2]) {
-        match self {
-            Self::Regular => (typography::BODY, PUSH_PADDING),
-            Self::Small => (typography::SMALL_CONTROL, [1.0, 7.0]),
-        }
+    match role {
+        PushRole::Plain => button::standard(label).on_press_maybe(on_press).into(),
+        PushRole::Default => button::suggested(label).on_press_maybe(on_press).into(),
     }
-}
-
-/// A push button in `role` at `size`.
-pub fn push_sized<'a, M: Clone + 'a>(
-    role: PushRole,
-    size: PushSize,
-    label: String,
-    on_press: Option<M>,
-) -> Element<'a, M> {
-    let tone = push_label_tone(role, &on_press);
-    let (text_size, padding) = size.metrics();
-    button::custom(
-        cosmic::widget::text(label)
-            .size(text_size)
-            .class(tone.text(Backdrop::Plain)),
-    )
-    .padding(padding)
-    .class(push_class(role))
-    .on_press_maybe(on_press)
-    .into()
 }

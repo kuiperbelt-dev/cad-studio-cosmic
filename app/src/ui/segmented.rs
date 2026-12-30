@@ -44,16 +44,13 @@ impl Size {
         }
     }
 
-    /// The control's height.
-    pub const fn height(self) -> f32 {
-        match self {
-            Self::Small => pt(18.0),
-            Self::Regular => pt(22.0),
-        }
+    /// The control's height: a button's, at either size.
+    pub fn height(self) -> f32 {
+        super::control_height()
     }
 
     /// The hairline between two unselected segments.
-    const fn divider_height(self) -> f32 {
+    fn divider_height(self) -> f32 {
         self.height() / 2.0
     }
 
@@ -106,7 +103,7 @@ pub fn segment_width<S: AsRef<str>>(labels: &[S], size: Size) -> f32 {
         .iter()
         .map(|label| typography::estimated_width(label.as_ref(), size.label(), Advance::Letters))
         .fold(0.0, f32::max);
-    widest + 2.0 * size.side_padding()
+    (widest + 2.0 * size.side_padding()).max(super::HIT)
 }
 
 /// The track under the segments.
@@ -252,6 +249,7 @@ pub fn segmented<M: Clone + 'static>(
         row = row.push(
             button::custom(face)
                 .padding(0)
+                .height(Length::Fill)
                 .width(fixed.map_or(Length::FillPortion(1), Length::Fixed))
                 .class(super::button::plain())
                 .on_press_maybe(message),

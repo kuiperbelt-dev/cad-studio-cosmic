@@ -63,7 +63,12 @@ pub fn view<'a, Message: Clone + 'static>(
 }
 
 fn window_body<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    let padded = container(content).padding([8.0, form::MARGIN, 24.0, form::MARGIN]);
+    let padded = container(content).padding([
+        ui::space().space_xxs,
+        form::margin(),
+        ui::space().space_m,
+        form::margin(),
+    ]);
     container(scrollable(padded))
         .width(Length::Fill)
         .height(Length::Fill)
@@ -179,7 +184,7 @@ pub fn groups() -> Vec<(String, Vec<(String, String)>)> {
 }
 
 pub fn view_shortcuts<Message: 'static>() -> Element<'static, Message> {
-    let mut column = Column::new().spacing(form::SECTION_GAP);
+    let mut column = Column::new().spacing(form::section_gap());
     for (group, rows) in groups() {
         column = column.push(
             cosmic::widget::text(group)

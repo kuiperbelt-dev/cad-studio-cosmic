@@ -60,7 +60,7 @@ pub fn view<'a>(sheet: &'a Sheet, viewer: &'a ViewerPane) -> Element<'a, Message
 
 fn view_no_slicer<'a>() -> Element<'a, Message> {
     let actions = Row::new()
-        .spacing(crate::ui::button::ACTION_GAP)
+        .spacing(crate::ui::button::action_gap())
         .push(crate::ui::button::push(
             fl!("chiudi"),
             Some(Message::SheetKey(true)),
@@ -76,7 +76,7 @@ fn view_no_slicer<'a>() -> Element<'a, Message> {
             Some(Message::OpenStore),
         ));
     let stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(crate::sheets::headline(fl!("no-slicer-title")))
         .push(crate::sheets::callout(fl!("no-slicer-text")))
         .push(actions);
@@ -89,7 +89,7 @@ fn view_not_built<'a>(command: Command) -> Element<'a, Message> {
         _ => (fl!("not-built-open"), fl!("not-built-open-go")),
     };
     let actions = Row::new()
-        .spacing(crate::ui::button::ACTION_GAP)
+        .spacing(crate::ui::button::action_gap())
         .push(Space::new().width(Length::Fill))
         .push(crate::ui::button::push(
             fl!("annulla"),
@@ -101,7 +101,7 @@ fn view_not_built<'a>(command: Command) -> Element<'a, Message> {
             Some(Message::SheetKey(false)),
         ));
     let stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(crate::sheets::headline(fl!("not-built-title")))
         .push(crate::sheets::callout(question))
         .push(actions);
@@ -120,8 +120,13 @@ fn view_settings(viewer: &ViewerPane) -> Element<'_, Message> {
         parts.push(form::section(rows.collect()));
     }
     parts.push(filament_section(viewer));
-    let form: Element<'_, Viewer> =
-        scrollable(container(form::form(parts)).padding([0.0, 12.0, 0.0, 0.0])).into();
+    let form: Element<'_, Viewer> = scrollable(container(form::form(parts)).padding([
+        0.0,
+        f32::from(crate::ui::space().space_xs),
+        0.0,
+        0.0,
+    ]))
+    .into();
     let actions = Row::new()
         .push(Space::new().width(Length::Fill))
         .push(push_as(
@@ -130,7 +135,7 @@ fn view_settings(viewer: &ViewerPane) -> Element<'_, Message> {
             Some(Message::CloseSheet),
         ));
     let stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(headline(fl!("project-settings-title")))
         .push(container(form.map(Message::Viewer)).max_height(FORM_HEIGHT))
         .push(actions);
@@ -203,7 +208,7 @@ fn filament_section(viewer: &ViewerPane) -> Element<'_, Viewer> {
                 names => names,
             };
             let label = Row::new()
-                .spacing(8)
+                .spacing(crate::ui::space().space_xxs)
                 .width(Length::Fixed(COLOR_LABEL))
                 .align_y(Alignment::Center)
                 .push(color_dot(Some(*color), DOT))
@@ -220,14 +225,14 @@ fn filament_section(viewer: &ViewerPane) -> Element<'_, Viewer> {
 
 fn view_ask(choice: &PrinterChoice) -> Element<'_, Ask> {
     let mut stack = Column::new()
-        .spacing(14)
+        .spacing(crate::ui::space().space_s)
         .push(headline(fl!("slicer-ask-title")))
         .push(callout(fl!("slicer-ask-note")))
         .push(choice.content().map(Ask::Choice));
     if !choice.is_typing() {
         stack = stack.push(
             Row::new()
-                .spacing(ui::button::ACTION_GAP)
+                .spacing(ui::button::action_gap())
                 .push(push(fl!("slicer-ask-without"), Some(Ask::Without)))
                 .push(Space::new().width(Length::Fill))
                 .push(push(fl!("annulla"), Some(Ask::Cancel))),

@@ -56,14 +56,20 @@ pub const WIDTH: f32 = 600.0;
 /// the port's header plus the form's bottom margin, measured at the
 /// default text scale in English; the body still scrolls should a longer
 /// translation or a larger text scale run past it.
+/// The values are for standard density; each row of a tab adds or takes
+/// what the density makes a row higher or lower.
 pub fn height(tab: Tab, engine: AgentKind) -> f32 {
-    match (tab, engine) {
-        (Tab::General, _) => 604.0,
-        (Tab::Agent, AgentKind::Claude) => 667.0,
-        (Tab::Agent, AgentKind::Codex) => 613.0,
-        (Tab::Agent, AgentKind::Acp) => 400.0,
-        (Tab::Advanced, _) => 500.0,
-    }
+    let (standard, rows) = match (tab, engine) {
+        (Tab::General, _) => (604.0, 7.0),
+        (Tab::Agent, AgentKind::Claude) => (667.0, 8.0),
+        (Tab::Agent, AgentKind::Codex) => (613.0, 6.0),
+        (Tab::Agent, AgentKind::Acp) => (400.0, 4.0),
+        (Tab::Advanced, _) => (500.0, 6.0),
+    };
+    let higher = form::row_height() - 36.0;
+    // spacious also widens the margins, gaps and tabs: about three rows more
+    let rows = if higher > 0.0 { rows + 3.0 } else { rows };
+    standard + rows * higher
 }
 
 /// The engines, picker order (AgentEngine.allCases, then the ACP agents).
@@ -604,15 +610,15 @@ pub fn view<'a>(
             // above the first box, as under upstream's titlebar
             container(tabs)
                 .width(Length::Fill)
-                .padding([0, 0, 7, 0])
+                .padding([0.0, 0.0, f32::from(crate::ui::space().space_xxs), 0.0])
                 .align_x(Alignment::Center),
         )
         .push(scrollable(
             container(form::form(parts)).width(Length::Fill).padding([
-                form::MARGIN,
-                form::MARGIN,
-                form::MARGIN - FOOTER_TAIL,
-                form::MARGIN,
+                form::margin(),
+                form::margin(),
+                form::margin().saturating_sub(FOOTER_TAIL),
+                form::margin(),
             ]),
         ))
         .height(Length::Fill)
@@ -627,7 +633,7 @@ const TAB_SYMBOL: f32 = 22.0;
 /// 236 toolbar).
 const TAB_SELECTED_FILL: f32 = 0.55;
 /// The last footer's own bottom gap, folded into the window's margin.
-const FOOTER_TAIL: f32 = 16.0;
+const FOOTER_TAIL: u16 = 16;
 
 /// One toolbar tab item (the settings `TabView`'s toolbar style): the
 /// symbol over the label; the selected item in the accent on a rounded
@@ -639,7 +645,7 @@ fn tab_item(tab: Tab, selected: bool) -> Element<'static, Message> {
         Tone::Secondary
     };
     let face = Column::new()
-        .spacing(3)
+        .spacing(crate::ui::space().space_xxxs)
         .align_x(Alignment::Center)
         .push(ui::icon::icon(
             tab.symbol(),
@@ -653,8 +659,7 @@ fn tab_item(tab: Tab, selected: bool) -> Element<'static, Message> {
                 .class(tone.text(Backdrop::Titlebar)),
         );
     let cell = container(face)
-        .padding([3, 8])
-        .height(Length::Fixed(45.0))
+        .padding([ui::space().space_xxxs, ui::space().space_xxs])
         .align_y(Alignment::Center);
     let cell = if selected {
         cell.class(ui::surface::fill(
@@ -675,7 +680,7 @@ fn tab_item(tab: Tab, selected: bool) -> Element<'static, Message> {
 fn view_general(state: &SettingsState) -> Vec<Element<'_, Message>> {
     let home = std::env::var("HOME").unwrap_or_default();
     let location = Row::new()
-        .spacing(8)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(path_text(abbreviate_with_tilde(&state.location, &home)))
         .push(ui::button::push(
@@ -982,7 +987,7 @@ fn view_python(python: &EnvState, cancelable: bool) -> Vec<Element<'static, Mess
     };
     let installing = matches!(python, EnvState::Installing);
     let actions = Row::new()
-        .spacing(8)
+        .spacing(crate::ui::space().space_xxs)
         .push(Space::new().width(Length::Fill))
         .push(if cancelable {
             ui::button::push(fl!("annulla"), Some(Message::PythonCheckCancel))

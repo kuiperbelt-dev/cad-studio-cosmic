@@ -11,10 +11,6 @@ use super::tone::{Backdrop, Tone};
 
 /// The glyph's height: SF's `ContentUnavailableView` label image size.
 pub const GLYPH_HEIGHT: f32 = 40.0;
-/// Glyph to title.
-pub const GLYPH_GAP: f32 = 14.0;
-/// Title to description.
-pub const TITLE_GAP: f32 = 6.0;
 
 /// The placeholder, filling its parent with the column centered.
 pub fn content_unavailable<'a, M: 'a>(
@@ -26,14 +22,14 @@ pub fn content_unavailable<'a, M: 'a>(
     container(
         Column::new()
             .push(icon(symbol, GLYPH_HEIGHT, Tone::Tertiary, backdrop))
-            .push(Space::new().height(Length::Fixed(GLYPH_GAP)))
+            .push(Space::new().height(crate::ui::space().space_s))
             .push(
                 text(title)
                     .size(crate::typography::TITLE)
                     .font(crate::typography::font(cosmic::iced::font::Weight::Bold))
                     .class(Tone::Secondary.text(backdrop)),
             )
-            .push(Space::new().height(Length::Fixed(TITLE_GAP)))
+            .push(Space::new().height(crate::ui::space().space_xxs))
             .push(
                 text(description)
                     .size(crate::typography::BODY)
@@ -42,7 +38,7 @@ pub fn content_unavailable<'a, M: 'a>(
             )
             .align_x(cosmic::iced::alignment::Alignment::Center),
     )
-    .padding(20)
+    .padding(crate::ui::space().space_m)
     .width(Length::Fill)
     .height(Length::Fill)
     .align_x(cosmic::iced::alignment::Horizontal::Center)

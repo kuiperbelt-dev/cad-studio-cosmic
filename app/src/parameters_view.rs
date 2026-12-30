@@ -39,9 +39,10 @@ use engine::project::versions::ProjectVersion;
 use crate::fl;
 use crate::parameters::{ParametersPanel, SliderState, format_display};
 use crate::typography;
-use crate::ui::slider::{KNOB, small_slider, with_rail_ends};
+use crate::ui::picker::list_padding;
+use crate::ui::slider::{small_slider, with_rail_ends};
 use crate::ui::surface::{self, Corner, Shadow};
-use crate::ui::{Backdrop, Symbol, Tone, button, icon::icon};
+use crate::ui::{Backdrop, HIT, Symbol, Tone, button, control_height, icon::icon, space};
 
 /// The panel floats on a material.
 const BACKDROP: Backdrop = Backdrop::Material;
@@ -57,21 +58,28 @@ const SCROLL_MAX_HEIGHT: f32 = 340.0;
 const NAME_LINE: f32 = NAME_TEXT + 3.0;
 /// Names and values: upstream `.system(size: 11, design: .monospaced)`.
 const NAME_TEXT: f32 = typography::scaled(11.0);
-/// One row: the name line, 2 px, the slider (ParametersOverlay.swift:140).
-const ROW_HEIGHT: f32 = NAME_LINE + 2.0 + KNOB;
-/// Rows sit 10 apart (ParametersOverlay.swift:65).
-const ROW_SPACING: f32 = 10.0;
+/// One row: the name line with its value field, then the slider, each as
+/// high as what is pressed.
+fn row_height() -> f32 {
+    2.0 * HIT + name_gap()
+}
+
+fn name_gap() -> f32 {
+    f32::from(space().space_xxxs)
+}
+
+/// Between two rows.
+fn row_spacing() -> f32 {
+    f32::from(space().space_xxs)
+}
 /// The pop-up picker's accent badge (13 px square, measured), the gap
 /// between the longest option and the badge, and the option text size.
 const POPUP_BADGE: f32 = 13.0;
 const POPUP_GAP: f32 = 7.0;
 const POPUP_TEXT: f32 = typography::SMALL_CONTROL;
-/// The pop-up button's bezel (shots/upstream/project-model(-dark).png):
-/// 16 px tall, the label 6 px in from its leading edge, the badge 1 px
-/// from its trailing one.
-const POPUP_HEIGHT: f32 = 16.0;
-const POPUP_LEAD: f32 = 6.0;
-const POPUP_TRAIL: f32 = 1.0;
+/// The pop-up button's bezel is a button high; the badge sits this far
+/// from its trailing edge.
+const POPUP_TRAIL: f32 = 2.0;
 /// The bezel's fill: the card pulled toward the text background in light
 /// mode (upstream 229 on a 225 card) and toward `on` in dark mode (61 on
 /// 38).
@@ -144,7 +152,7 @@ pub fn view_parameters<'a>(
     if panel.collapsed {
         return collapsed_capsule();
     }
-    let mut rows = Column::new().spacing(ROW_SPACING);
+    let mut rows = Column::new().spacing(row_spacing());
     for (name, state) in &panel.sliders {
         rows = rows.push(parameter_row(
             name,
@@ -159,7 +167,8 @@ pub fn view_parameters<'a>(
         .push(header())
         .push(
             cosmic::widget::scrollable::scrollable(
-                rows.padding([0.0, 12.0, 10.0, 12.0]).width(Length::Fill),
+                rows.padding([0, space().space_xs, space().space_xs, space().space_xs])
+                    .width(Length::Fill),
             )
             .height(Length::Fixed(scroll_height(panel.sliders.len())))
             .width(Length::Fill),
@@ -178,10 +187,11 @@ pub fn view_parameters<'a>(
 }
 
 /// The scroll area's height: every row, the gaps between them and the
-/// 10 px bottom padding, capped at [`SCROLL_MAX_HEIGHT`].
+/// bottom padding, capped at [`SCROLL_MAX_HEIGHT`].
 fn scroll_height(rows: usize) -> f32 {
     let rows = rows as f32;
-    (rows * ROW_HEIGHT + (rows - 1.0).max(0.0) * ROW_SPACING + 10.0).min(SCROLL_MAX_HEIGHT)
+    let below = f32::from(space().space_xs);
+    (rows * row_height() + (rows - 1.0).max(0.0) * row_spacing() + below).min(SCROLL_MAX_HEIGHT)
 }
 
 /// The panel's `slider.horizontal.3` glyph, centered in its 16 px cell.
@@ -204,7 +214,7 @@ fn slider_glyph() -> Element<'static, Message> {
 /// "Parameters" at `.callout` medium, padded 10 × 6.
 fn collapsed_capsule() -> Element<'static, Message> {
     let label = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(slider_glyph())
         .push(
@@ -215,7 +225,7 @@ fn collapsed_capsule() -> Element<'static, Message> {
         );
     let capsule = button::borderless(
         container(label)
-            .padding([6.0, 10.0])
+            .padding([0, space().space_xs])
             .class(surface::card(Corner::Xl, Shadow::Overlay { radius: 6.0 })),
         Some(Message::Collapse(false)),
     )
@@ -233,11 +243,11 @@ fn collapsed_capsule() -> Element<'static, Message> {
 fn header() -> Element<'static, Message> {
     let collapse = button::borderless(
         Row::new()
-            .spacing(6)
+            .spacing(crate::ui::space().space_xxs)
             .align_y(Alignment::Center)
             .push(
                 Row::new()
-                    .spacing(8)
+                    .spacing(crate::ui::space().space_xxs)
                     .align_y(Alignment::Center)
                     .push(slider_glyph())
                     .push(
@@ -267,7 +277,12 @@ fn header() -> Element<'static, Message> {
         .push(collapse)
         .push(Space::new().width(Length::Fill))
         .push(close)
-        .padding([12.0, 12.0, 8.0, 12.0])
+        .padding([
+            space().space_xs,
+            space().space_xs,
+            space().space_xxs,
+            space().space_xs,
+        ])
         .into()
 }
 
@@ -301,7 +316,7 @@ fn parameter_row<'a>(
                     Tone::Primary.text(BACKDROP)
                 }),
         )
-        .push(Space::new().width(6));
+        .push(Space::new().width(crate::ui::space().space_xxs));
     // The previous value shows only while it differs from the parameter's
     // COMMITTED value (ParametersOverlay.swift:147).
     if let (Some(previous), Some(committed)) = (previous, committed) {
@@ -329,8 +344,8 @@ fn parameter_row<'a>(
     });
 
     Column::new()
-        .spacing(2)
-        .push(head.height(Length::Fixed(NAME_LINE)))
+        .spacing(name_gap())
+        .push(head.height(Length::Fixed(HIT)))
         .push(with_rail_ends(track, Length::Fill))
         .into()
 }
@@ -370,7 +385,7 @@ fn numeric_field<'a>(
         .width(56)
         .size(NAME_TEXT)
         .line_height(line_height(NAME_LINE))
-        .padding(0)
+        .padding([(HIT - NAME_LINE) / 2.0, 0.0])
         .font(cosmic::font::mono())
         .align_x(cosmic::iced::alignment::Horizontal::Right)
         .class(cosmic::theme::iced::TextInput::Search);
@@ -396,7 +411,11 @@ fn numeric_field<'a>(
 /// accent badge with the up/down chevrons; newest version first; dimmed
 /// and inert when no versions exist.
 fn compare_footer(ctx: &OverlayContext<'_>) -> Element<'static, Message> {
-    let bottom = if ctx.compare.is_some() { 4.0 } else { 8.0 };
+    let bottom = if ctx.compare.is_some() {
+        space().space_xxxs
+    } else {
+        space().space_xxs
+    };
     let enabled = !ctx.versions.is_empty();
     let picker: Element<'static, Message> = if enabled {
         let mut options = vec![CompareOption::NoVersion];
@@ -415,7 +434,12 @@ fn compare_footer(ctx: &OverlayContext<'_>) -> Element<'static, Message> {
         })
         .text_size(POPUP_TEXT)
         // the list reserves one text size for its own (hidden) handle
-        .padding([0.0, POPUP_BADGE + POPUP_GAP - POPUP_TEXT, 0.0, 0.0])
+        .padding([
+            list_padding(POPUP_TEXT),
+            POPUP_BADGE + POPUP_GAP - POPUP_TEXT,
+            list_padding(POPUP_TEXT),
+            f32::from(space().space_xxs),
+        ])
         .handle(pick_list::Handle::None);
         crate::ui::keys::menu(list)
     } else {
@@ -424,7 +448,12 @@ fn compare_footer(ctx: &OverlayContext<'_>) -> Element<'static, Message> {
                 .size(POPUP_TEXT)
                 .class(Tone::Tertiary.text(BACKDROP)),
         )
-        .padding([0.0, POPUP_BADGE + POPUP_GAP, 0.0, 0.0])
+        .padding([
+            0.0,
+            POPUP_BADGE + POPUP_GAP,
+            0.0,
+            f32::from(space().space_xxs),
+        ])
         .into()
     };
     let badge = container(icon(
@@ -462,8 +491,8 @@ fn compare_footer(ctx: &OverlayContext<'_>) -> Element<'static, Message> {
             .align_y(Alignment::Center),
     ];
     let popup = container(popup)
-        .height(POPUP_HEIGHT)
-        .padding([0.0, POPUP_TRAIL, 0.0, POPUP_LEAD])
+        .height(control_height())
+        .padding([0.0, POPUP_TRAIL, 0.0, 0.0])
         .align_y(Alignment::Center)
         .class(cosmic::theme::Container::custom(popup_bezel));
     Row::new()
@@ -476,7 +505,12 @@ fn compare_footer(ctx: &OverlayContext<'_>) -> Element<'static, Message> {
         )
         .push(Space::new().width(Length::Fill))
         .push(popup)
-        .padding([8.0, 12.0, bottom, 12.0])
+        .padding([
+            space().space_xxs,
+            space().space_xs,
+            bottom,
+            space().space_xs,
+        ])
         .into()
 }
 
@@ -510,7 +544,7 @@ fn compare_caption() -> Element<'static, Message> {
             .wrapping(Wrapping::Word)
             .width(Length::Fill),
     )
-    .padding([0.0, 12.0, 12.0, 12.0])
+    .padding([0, space().space_xs, space().space_xs, space().space_xs])
     .width(Length::Fill)
     .into()
 }

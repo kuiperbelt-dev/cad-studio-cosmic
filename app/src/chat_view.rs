@@ -385,9 +385,12 @@ pub fn view_chat<'a>(
             .align_y(Vertical::Center)
             .into()
     } else {
-        // upstream LazyVStack(spacing: 12) + .padding(12), closed by the
+        // upstream LazyVStack(spacing: 12) + .padding(crate::ui::space().space_xs), closed by the
         // 1pt "bottom" anchor row (ChatView.swift:45-59)
-        let mut rows = Column::new().spacing(12).padding(12).width(Length::Fill);
+        let mut rows = Column::new()
+            .spacing(crate::ui::space().space_xs)
+            .padding(crate::ui::space().space_xs)
+            .width(Length::Fill);
         for entry in entries(chat, busy) {
             rows = rows.push(match entry {
                 ChatEntry::Row(message) => row_for(pane, chat, message, busy, root),
@@ -470,9 +473,9 @@ fn message_view<'a>(
 /// over the body text, padding 10, `.quaternary.opacity(0.5)` fill in an
 /// 8pt rounded rectangle with a separator stroke.
 fn user_row<'a>(message: &'a ChatMessage, root: &Path) -> Element<'a, Message> {
-    let mut stack = Column::new().spacing(8);
+    let mut stack = Column::new().spacing(crate::ui::space().space_xxs);
     if !message.attachments.is_empty() {
-        let mut thumbs = Row::new().spacing(6);
+        let mut thumbs = Row::new().spacing(crate::ui::space().space_xxs);
         for path in &message.attachments {
             thumbs = thumbs.push(attachment_thumbnail(path, root, 64.0));
         }
@@ -483,7 +486,7 @@ fn user_row<'a>(message: &'a ChatMessage, root: &Path) -> Element<'a, Message> {
         stack = stack.push(styled_text(message.text.as_str(), BODY, Tone::Primary).selectable());
     }
     container(stack)
-        .padding(10)
+        .padding(crate::ui::space().space_xs)
         .width(Length::Fill)
         .class(ui::surface::fill(
             Tone::Quaternary,
@@ -575,7 +578,7 @@ pub(crate) fn queue_attachment_label(item: &QueueItem) -> Option<String> {
 /// uppercase extension caption at max(8, size * 0.15).
 fn file_type_tile<'a>(path: &Path, caption: &str, size: f32) -> Element<'a, Message> {
     Column::new()
-        .spacing(3)
+        .spacing(crate::ui::space().space_xxxs)
         .push(ui::icon::named(tile_icon_name(path), (size * 0.5) as u16))
         .push(
             styled_text(
@@ -627,7 +630,7 @@ fn decoded_thumbnail(path: &Path) -> Option<Handle> {
 /// sits 5px down and in from a 57px cell so the overhanging button stays
 /// inside the cell's bounds (and clickable).
 fn attachment_strip<'a>(paths: &'a [String], root: &Path) -> Element<'a, Message> {
-    let mut tiles = Row::new().spacing(8 - 5);
+    let mut tiles = Row::new().spacing(ui::space().space_xxxs);
     for path in paths {
         // `.black.opacity(0.6)` behind a white mark: the circle's
         // knock-out shows the tile through
@@ -638,12 +641,22 @@ fn attachment_strip<'a>(paths: &'a [String], root: &Path) -> Element<'a, Message
                     color: Some(Color::BLACK),
                 }
             }));
-        let remove = button::custom(scrim)
+        // the mark sits in the corner of a larger area that is pressed
+        let area = container(scrim)
+            .width(Length::Fixed(ui::HIT))
+            .height(Length::Fixed(ui::HIT))
+            .align_x(Horizontal::Right)
+            .align_y(Vertical::Top);
+        let remove = button::custom(area)
             .padding(0)
             .class(ui::button::plain())
             .on_press(Message::Detach(path.clone()));
         let cell = cosmic::iced::widget::stack![
-            container(attachment_thumbnail(path, root, 52.0)).padding([5.0, 5.0, 0.0, 0.0]),
+            container(attachment_thumbnail(path, root, 52.0)).padding(
+                cosmic::iced::Padding::ZERO
+                    .top(f32::from(ui::space().space_xxxs))
+                    .right(f32::from(ui::space().space_xxxs)),
+            ),
             container(ui::button::with_help(
                 remove,
                 fl!("rimuovi"),
@@ -661,7 +674,9 @@ fn attachment_strip<'a>(paths: &'a [String], root: &Path) -> Element<'a, Message
 /// message's segments stacked with spacing 8 — prose as inline-markdown
 /// body text, fenced code as a [`code_block`] card.
 fn markdown_text(md: &str) -> Element<'static, Message> {
-    let mut column = Column::new().spacing(8).width(Length::Fill);
+    let mut column = Column::new()
+        .spacing(crate::ui::space().space_xxs)
+        .width(Length::Fill);
     for segment in markdown::segments(md) {
         column = column.push(match segment {
             markdown::Segment::Text(spans) => markdown_spans(spans),
@@ -717,10 +732,10 @@ pub(crate) fn inline_spans(ir: Vec<markdown::MdSpan>) -> Vec<Span<'static, Strin
 /// disclosure over the error text, and the row's action button; padding
 /// 10 on an orange 8% fill with a 25% orange stroke, radius 8.
 fn system_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, Message> {
-    let mut stack = Column::new().spacing(8);
+    let mut stack = Column::new().spacing(crate::ui::space().space_xxs);
     let warns = message.detail.is_some();
     let head = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Start)
         // a callout Label's symbol: 13 px (shots/upstream/chat-error.png)
         .push(if warns {
@@ -746,15 +761,13 @@ fn system_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, M
     }
     if let Some(action) = message.action {
         // .controlSize(.small): the small push button
-        stack = stack.push(ui::button::push_sized(
-            ui::button::PushRole::Plain,
-            ui::button::PushSize::Small,
+        stack = stack.push(ui::button::push(
             action_title(action),
             Some(Message::RowAction(message.id, action)),
         ));
     }
     container(stack)
-        .padding(10)
+        .padding(crate::ui::space().space_xs)
         .width(Length::Fill)
         .class(warn_style())
         .into()
@@ -775,7 +788,7 @@ fn action_title(action: Action) -> String {
 fn thinking_row<'a>(chat: &'a ChatState, message: &'a ChatMessage) -> Element<'a, Message> {
     let active = chat.active_thinking_id == Some(message.id);
     let mut line = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(sf_icon(Symbol::Brain, 14, Tone::Secondary))
         .push(styled_text(message.text.as_str(), CALLOUT, Tone::Secondary));
@@ -785,7 +798,7 @@ fn thinking_row<'a>(chat: &'a ChatState, message: &'a ChatMessage) -> Element<'a
         line = line.push(cosmic::widget::progress_bar::indeterminate_circular().size(12.0));
     }
     container(line)
-        .padding([2.0, 8.0])
+        .padding([crate::ui::space().space_xxxs, crate::ui::space().space_xxs])
         .width(Length::Fill)
         .into()
 }
@@ -796,7 +809,7 @@ fn summary_row<'a>(message: &'a ChatMessage) -> Element<'a, Message> {
     container(
         styled_text(message.text.as_str(), CAPTION, Tone::Secondary).font(cosmic::font::mono()),
     )
-    .padding([0.0, 0.0, 6.0, 0.0])
+    .padding([0.0, 0.0, f32::from(crate::ui::space().space_xxs), 0.0])
     .width(Length::Fill)
     .into()
 }
@@ -816,7 +829,7 @@ fn version_marker<'a>(
         None => message.text.clone(),
     };
     let mut line = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(sf_icon(Symbol::ClockArrowCirclepath, 11, Tone::Secondary))
         .push(
@@ -832,16 +845,14 @@ fn version_marker<'a>(
             line = line.push(styled_text(fl!("attuale"), CAPTION, Tone::Secondary));
         }
         MarkerAffordance::Restore { enabled } => {
-            line = line.push(ui::button::push_sized(
-                ui::button::PushRole::Plain,
-                ui::button::PushSize::Small,
+            line = line.push(ui::button::push(
                 fl!("ripristina"),
                 enabled.then_some(Message::RestoreVersion(number)),
             ));
         }
     }
     container(line)
-        .padding([0.0, 0.0, 6.0, 0.0])
+        .padding([0.0, 0.0, f32::from(crate::ui::space().space_xxs), 0.0])
         .width(Length::Fill)
         .into()
 }
@@ -859,7 +870,7 @@ fn tool_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, Mes
     let expanded = pane.expanded.contains(&message.id);
 
     let title = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(
             container(sf_icon(tool_icon(&tool.name), 14, Tone::Secondary))
@@ -873,7 +884,9 @@ fn tool_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, Mes
                 .width(Length::Fill),
         )
         .push(state_mark(tool.state));
-    let mut label = Column::new().spacing(4).push(title);
+    let mut label = Column::new()
+        .spacing(crate::ui::space().space_xxxs)
+        .push(title);
     if let Some(preview) = tool.preview.as_deref() {
         if !preview.is_empty() && tool.state == ToolState::Running {
             label = label.push(
@@ -894,7 +907,9 @@ fn tool_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, Mes
         Message::ToggleToolRow(message.id),
     ));
     if expanded {
-        let mut body = Column::new().spacing(6).padding([4.0, 0.0, 0.0, 0.0]);
+        let mut body = Column::new()
+            .spacing(crate::ui::space().space_xxs)
+            .padding([f32::from(crate::ui::space().space_xxxs), 0.0, 0.0, 0.0]);
         body = body.push(code_block(&tool.input, Some(TOOL_INPUT_LINES)));
         if let Some(output) = &tool.output {
             if !output.is_empty() {
@@ -912,7 +927,7 @@ fn tool_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, Mes
         stack = stack.push(body);
     }
     container(stack)
-        .padding([4.0, 8.0])
+        .padding([crate::ui::space().space_xxxs, crate::ui::space().space_xxs])
         .width(Length::Fill)
         .class(ui::surface::fill(Tone::Quaternary, 0.35, Corner::S, None))
         .into()
@@ -921,7 +936,7 @@ fn tool_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, Mes
 /// A macOS DisclosureGroup label: the chevron (right when closed, down
 /// when open) in a 13px leading column, then the label centered against
 /// it; the whole row is the tap target, and the chevron's column holds it
-/// at the AppKit disclosure row height at minimum.
+/// a button high at least.
 pub(crate) fn disclosure_label<'a, M: Clone + 'a>(
     open: bool,
     label: Element<'a, M>,
@@ -937,7 +952,7 @@ pub(crate) fn disclosure_label<'a, M: Clone + 'a>(
         Tone::Secondary,
     ))
     .width(Length::Fixed(13.0))
-    .height(Length::Fixed(DISCLOSURE_ROW))
+    .height(Length::Fixed(ui::control_height()))
     .align_y(Vertical::Center);
     let row = Row::new()
         .spacing(0)
@@ -994,7 +1009,7 @@ fn code_block<'a>(code: &str, line_limit: Option<usize>) -> Element<'a, Message>
 /// step above the rows' mini spinners).
 fn streaming_indicator() -> Element<'static, Message> {
     container(cosmic::widget::progress_bar::indeterminate_circular().size(16.0))
-        .padding([0.0, 0.0, 0.0, 2.0])
+        .padding([0.0, 0.0, 0.0, f32::from(crate::ui::space().space_xxxs)])
         .into()
 }
 
@@ -1021,10 +1036,13 @@ fn empty_state(engine: engine::agent::locator::AgentKind) -> Element<'static, Me
         fl!("distanziale-cilindrico-12-mm-alto-15-mm-con-foro-m3"),
         fl!("supporto-per-smartphone-inclinato-a-60"),
     ];
-    let mut list = Column::new().spacing(6).width(Length::Fill).max_width(340);
+    let mut list = Column::new()
+        .spacing(crate::ui::space().space_xxs)
+        .width(Length::Fill)
+        .max_width(340);
     for suggestion in suggestions {
         let label = Row::new()
-            .spacing(8)
+            .spacing(crate::ui::space().space_xxs)
             .align_y(Alignment::Start)
             .push(
                 container(sf_icon(Symbol::Sparkles, 14, Tone::Primary))
@@ -1034,8 +1052,8 @@ fn empty_state(engine: engine::agent::locator::AgentKind) -> Element<'static, Me
             .push(styled_text(suggestion.to_string(), CALLOUT, Tone::Primary).width(Length::Fill));
         list = list.push(
             button::custom(
-                container(label)
-                    .padding([6.0, 10.0])
+                container(ui::min_height(label, ui::control_height()))
+                    .padding([ui::space().space_xxxs, ui::space().space_xs])
                     .width(Length::Fill)
                     .class(ui::surface::fill(Tone::Quaternary, 0.6, Corner::S, None)),
             )
@@ -1046,7 +1064,7 @@ fn empty_state(engine: engine::agent::locator::AgentKind) -> Element<'static, Me
         );
     }
     let heading = Column::new()
-        .spacing(4)
+        .spacing(crate::ui::space().space_xxxs)
         .align_x(Alignment::Center)
         .push(
             styled_text(fl!("descrivi-un-oggetto"), TITLE3, Tone::Primary)
@@ -1064,7 +1082,7 @@ fn empty_state(engine: engine::agent::locator::AgentKind) -> Element<'static, Me
             .align_x(Horizontal::Center),
         );
     Column::new()
-        .spacing(16)
+        .spacing(crate::ui::space().space_s)
         // `.font(.system(size: 40, weight: .light))`: the symbol's ink
         // stands 44 px tall at that point size (shots/upstream/build-error.png)
         .push(sf_icon(
@@ -1075,7 +1093,7 @@ fn empty_state(engine: engine::agent::locator::AgentKind) -> Element<'static, Me
         .push(heading)
         .push(list)
         .width(Length::Fill)
-        .padding(20)
+        .padding(crate::ui::space().space_m)
         .align_x(Alignment::Center)
         .into()
 }
@@ -1112,7 +1130,8 @@ fn input_bar<'a>(
             ]),
         );
     }
-    stack = stack.push(container(input_field(pane, chat, busy)).padding(10));
+    stack =
+        stack.push(container(input_field(pane, chat, busy)).padding(crate::ui::space().space_xs));
     stack.into()
 }
 
@@ -1120,9 +1139,9 @@ fn input_bar<'a>(
 /// command or input in full, and one button per answer, the allowing ones
 /// on the accent face.
 fn permission_card(request: &PermissionRequest, waiting: usize) -> Element<'_, Message> {
-    let mut body = Column::new().spacing(6).push(
+    let mut body = Column::new().spacing(crate::ui::space().space_xxs).push(
         Row::new()
-            .spacing(6)
+            .spacing(crate::ui::space().space_xxs)
             .align_y(Alignment::Center)
             .push(sf_icon(Symbol::PauseCircle, 13, Tone::Secondary))
             .push(styled_text(
@@ -1151,12 +1170,14 @@ fn permission_card(request: &PermissionRequest, waiting: usize) -> Element<'_, M
                 .height(Length::Shrink),
             )
             .max_height(110.0)
-            .padding([6.0, 8.0])
+            .padding([crate::ui::space().space_xxs, crate::ui::space().space_xxs])
             .width(Length::Fill)
             .class(ui::surface::fill(Tone::Quaternary, 0.5, Corner::S, None)),
         );
     }
-    let mut answers = Row::new().spacing(8).push(Space::new().width(Length::Fill));
+    let mut answers = Row::new()
+        .spacing(crate::ui::space().space_xxs)
+        .push(Space::new().width(Length::Fill));
     for choice in &request.choices {
         let role = if choice.allows {
             ui::button::PushRole::Default
@@ -1174,7 +1195,12 @@ fn permission_card(request: &PermissionRequest, waiting: usize) -> Element<'_, M
     }
     body = body.push(answers);
     container(body)
-        .padding([10.0, 10.0, 0.0, 10.0])
+        .padding([
+            f32::from(crate::ui::space().space_xs),
+            f32::from(crate::ui::space().space_xs),
+            0.0,
+            f32::from(crate::ui::space().space_xs),
+        ])
         .width(Length::Fill)
         .into()
 }
@@ -1185,7 +1211,7 @@ fn permission_card(request: &PermissionRequest, waiting: usize) -> Element<'_, M
 /// tertiary remove button; padding 10 (no bottom).
 fn queue_list<'a>(queue: &'a [QueueItem], paused: bool, busy: bool) -> Element<'a, Message> {
     let mut head = Row::new()
-        .spacing(6)
+        .spacing(crate::ui::space().space_xxs)
         .align_y(Alignment::Center)
         .push(sf_icon(
             if paused {
@@ -1207,16 +1233,16 @@ fn queue_list<'a>(queue: &'a [QueueItem], paused: bool, busy: bool) -> Element<'
         ))
         .push(Space::new().width(Length::Fill));
     if paused && !busy {
-        head = head.push(ui::button::push_sized(
-            ui::button::PushRole::Plain,
-            ui::button::PushSize::Small,
+        head = head.push(ui::button::push(
             fl!("invia-ora"),
             Some(Message::SendQueuedNow),
         ));
     }
-    let mut items = Column::new().spacing(4);
+    let mut items = Column::new().spacing(crate::ui::space().space_xxxs);
     for (index, item) in queue.iter().enumerate() {
-        let mut body = Column::new().spacing(2).width(Length::Fill);
+        let mut body = Column::new()
+            .spacing(crate::ui::space().space_xxxs)
+            .width(Length::Fill);
         let preview = if item.text.is_empty() {
             fl!("solo-immagini")
         } else {
@@ -1229,24 +1255,28 @@ fn queue_list<'a>(queue: &'a [QueueItem], paused: bool, busy: bool) -> Element<'
         if let Some(label) = queue_attachment_label(item) {
             body = body.push(
                 Row::new()
-                    .spacing(4)
+                    .spacing(crate::ui::space().space_xxxs)
                     .align_y(Alignment::Center)
                     .push(sf_icon(Symbol::Photo, 11, Tone::Secondary))
                     .push(styled_text(label, CAPTION, Tone::Secondary)),
             );
         }
         let remove = ui::button::with_help(
-            button::custom(sf_icon(Symbol::XmarkCircleFill, 14, Tone::Tertiary))
-                .padding(0)
-                .class(ui::button::plain())
-                .on_press(Message::RemoveQueued(item.id)),
+            button::custom(
+                container(sf_icon(Symbol::XmarkCircleFill, 14, Tone::Tertiary))
+                    .center_x(Length::Fixed(ui::HIT))
+                    .center_y(Length::Fixed(ui::HIT)),
+            )
+            .padding(0)
+            .class(ui::button::plain())
+            .on_press(Message::RemoveQueued(item.id)),
             fl!("rimuovi-dalla-coda"),
             cosmic::widget::tooltip::Position::FollowCursor,
         );
         items = items.push(
             container(
                 Row::new()
-                    .spacing(8)
+                    .spacing(crate::ui::space().space_xxs)
                     .align_y(Alignment::Start)
                     .push(
                         container(styled_text(
@@ -1262,7 +1292,7 @@ fn queue_list<'a>(queue: &'a [QueueItem], paused: bool, busy: bool) -> Element<'
                     .push(body)
                     .push(remove),
             )
-            .padding([7.0, 10.0])
+            .padding([crate::ui::space().space_xxs, crate::ui::space().space_xs])
             .width(Length::Fill)
             .class(ui::surface::fill(Tone::Quaternary, 0.5, Corner::S, None)),
         );
@@ -1270,11 +1300,16 @@ fn queue_list<'a>(queue: &'a [QueueItem], paused: bool, busy: bool) -> Element<'
     let items = cosmic::widget::scrollable::vertical(items).height(Length::Shrink);
     container(
         Column::new()
-            .spacing(6)
+            .spacing(crate::ui::space().space_xxs)
             .push(head)
             .push(container(items).max_height(150.0)),
     )
-    .padding([10.0, 10.0, 0.0, 10.0])
+    .padding([
+        f32::from(crate::ui::space().space_xs),
+        f32::from(crate::ui::space().space_xs),
+        0.0,
+        f32::from(crate::ui::space().space_xs),
+    ])
     .width(Length::Fill)
     .into()
 }
@@ -1292,14 +1327,19 @@ fn queue_list<'a>(queue: &'a [QueueItem], paused: bool, busy: bool) -> Element<'
 /// when the upper layer's interaction there is none).
 fn input_field<'a>(pane: &'a ChatPane, chat: &'a ChatState, busy: bool) -> Element<'a, Message> {
     let attach = ui::button::with_help(
-        button::custom(sf_icon(Symbol::Paperclip, 14, Tone::Secondary))
-            .padding(0)
-            .class(ui::button::plain())
-            .on_press(Message::Attach),
+        button::custom(composer_cell(sf_icon(
+            Symbol::Paperclip,
+            14,
+            Tone::Secondary,
+        )))
+        .padding(0)
+        .class(ui::button::plain())
+        .on_press(Message::Attach),
         crate::shortcuts::attach(),
         cosmic::widget::tooltip::Position::Top,
     );
     let (send, send_width) = send_area(chat, busy);
+    let room = f32::from(ui::space().space_xxxs);
     let editor = text_editor::text_editor(&pane.input)
         .id(input_id())
         // The id must live on exactly ONE tree level: cosmic's editor
@@ -1326,13 +1366,13 @@ fn input_field<'a>(pane: &'a ChatPane, chat: &'a ChatState, busy: bool) -> Eleme
         .key_binding(composer_key)
         .size(BODY.size)
         .line_height(BODY.line_height())
-        // leading: padding 10 + the 14pt paperclip in its 16pt frame +
-        // spacing 6; trailing: spacing 6 + the send area + padding 6
+        // each button sits a little in from its edge, the text a little
+        // further
         .padding([
-            FIELD_PAD_Y,
-            6.0 + send_width + 6.0,
-            FIELD_PAD_Y,
-            10.0 + 16.0 + 6.0,
+            field_pad_y(),
+            2.0 * room + send_width,
+            field_pad_y(),
+            2.0 * room + ui::control_height(),
         ])
         // .lineLimit(1...6) — iced bounds the TEXT area with these and
         // adds the padding on top
@@ -1341,13 +1381,7 @@ fn input_field<'a>(pane: &'a ChatPane, chat: &'a ChatState, busy: bool) -> Eleme
         .style(field_style);
     let buttons = Row::new()
         .align_y(Alignment::End)
-        .push(
-            container(attach)
-                .width(Length::Fixed(16.0))
-                .height(Length::Fixed(BODY.line_height))
-                .align_x(Horizontal::Center)
-                .align_y(Vertical::Center),
-        )
+        .push(attach)
         .push(Space::new().width(Length::Fill))
         .push(send);
     cosmic::iced::widget::stack![
@@ -1355,7 +1389,7 @@ fn input_field<'a>(pane: &'a ChatPane, chat: &'a ChatState, busy: bool) -> Eleme
         container(buttons)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding([SEND_PAD_Y, 6.0, SEND_PAD_Y, 10.0])
+            .padding([0, ui::space().space_xxxs])
             .align_y(Vertical::Bottom),
     ]
     .into()
@@ -1370,7 +1404,7 @@ fn send_area<'a>(chat: &'a ChatState, busy: bool) -> (Element<'a, Message>, f32)
     let glyph_button =
         |symbol: Symbol, size: u16, tone: Tone, msg: Option<Message>, tip: String| {
             Element::from(ui::button::with_help(
-                button::custom(sf_icon(symbol, size, tone))
+                button::custom(composer_cell(sf_icon(symbol, size, tone)))
                     .padding(0)
                     .class(ui::button::plain())
                     .on_press_maybe(msg),
@@ -1379,8 +1413,8 @@ fn send_area<'a>(chat: &'a ChatState, busy: bool) -> (Element<'a, Message>, f32)
             ))
         };
     if busy {
-        let mut row = Row::new().spacing(6).align_y(Alignment::Center);
-        let mut width = 18.0;
+        let mut row = Row::new().align_y(Alignment::Center);
+        let mut width = ui::control_height();
         if chat.can_send() {
             row = row.push(glyph_button(
                 Symbol::TextBadgePlus,
@@ -1389,7 +1423,7 @@ fn send_area<'a>(chat: &'a ChatState, busy: bool) -> (Element<'a, Message>, f32)
                 Some(Message::Send),
                 fl!("aggiungi-alla-coda-partir-al-termine-invio"),
             ));
-            width += 15.0 + 6.0;
+            width += ui::control_height();
         }
         row = row.push(glyph_button(
             Symbol::StopCircleFill,
@@ -1413,9 +1447,17 @@ fn send_area<'a>(chat: &'a ChatState, busy: bool) -> (Element<'a, Message>, f32)
                 can_send.then_some(Message::Send),
                 fl!("invia-invio"),
             ),
-            18.0,
+            ui::control_height(),
         )
     }
+}
+
+/// A button's square inside the field, its glyph in the middle.
+fn composer_cell<'a>(glyph: Element<'a, Message>) -> Element<'a, Message> {
+    container(glyph)
+        .center_x(Length::Fixed(ui::control_height()))
+        .center_y(Length::Fixed(ui::control_height()))
+        .into()
 }
 
 // ─── shared bits ───────────────────────────────────────────────────────────
@@ -1465,14 +1507,11 @@ const PREVIEW: TextStyle = TextStyle {
 
 /// The tool input card's `lineLimit(12)` (ToolActivityRow.swift:16).
 const TOOL_INPUT_LINES: usize = 12;
-/// An AppKit disclosure row's height.
-const DISCLOSURE_ROW: f32 = 24.0;
-/// The input field's vertical text inset (upstream: 6pt around the field's
-/// text line, ChatInputView.swift:51, which lands the field at 32pt with
-/// macOS metrics).
-const FIELD_PAD_Y: f32 = 8.0;
-/// The send glyph's inset inside the field: centered on one body line.
-const SEND_PAD_Y: f32 = (BODY.line_height + 2.0 * FIELD_PAD_Y - 18.0) / 2.0;
+/// The input field's vertical text inset: a field of one line is as high
+/// as the buttons in it.
+fn field_pad_y() -> f32 {
+    ((ui::control_height() - BODY.line_height) / 2.0).max(f32::from(ui::space().space_xxxs))
+}
 
 /// The chat pane sits on the plain window background.
 const BACKDROP: Backdrop = Backdrop::Plain;

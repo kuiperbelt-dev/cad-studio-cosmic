@@ -54,7 +54,7 @@ pub fn small_slider_class() -> cosmic::theme::iced::Slider {
 /// The dark knob: the `on` color pressed this far toward black.
 const DARK_KNOB_SHADE: f32 = 0.37;
 
-/// The small slider's knob diameter (and row height).
+/// The small slider's knob diameter. Its row is [`super::HIT`] tall.
 pub const KNOB: f32 = 16.0;
 
 /// The light knob's hairline ring: a separator-class stroke, a touch
@@ -84,7 +84,7 @@ where
     cosmic::iced::widget::Slider::new(range, value, on_change)
         .step(step)
         .width(width)
-        .height(KNOB)
+        .height(super::HIT)
         .handle_width(KNOB)
         .handle_height(KNOB)
         .class(small_slider_class())
@@ -126,7 +126,7 @@ pub fn with_rail_ends<'a, M: 'a>(
         )
     };
     let ends = Row::new()
-        .height(KNOB)
+        .height(super::HIT)
         .align_y(Alignment::Center)
         .push(cap(true))
         .push(Space::new().width(Length::Fill))

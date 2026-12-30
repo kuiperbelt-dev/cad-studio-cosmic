@@ -1979,13 +1979,13 @@ impl ProjectWindow {
         .align_x(cosmic::iced::alignment::Horizontal::Center)
         .align_y(cosmic::iced::alignment::Vertical::Center)
         .class(grip_class(opacity));
-        let grip = cosmic::widget::mouse_area(pill)
+        let grip = cosmic::widget::mouse_area(container(pill).padding(ui::space().space_xxxs))
             .on_press(Message::GripPressed(kind))
             .on_enter(Message::GripHovered(Some(kind)))
             .on_exit(Message::GripHovered(None))
             .interaction(cosmic::iced::mouse::Interaction::Grab);
         ui::button::with_help(
-            container(grip).padding(6),
+            container(grip).padding(ui::space().space_xxxs),
             fl!("trascina-per-spostare-il-pannello"),
             cosmic::widget::tooltip::Position::Bottom,
         )
@@ -2022,18 +2022,32 @@ impl ProjectWindow {
                 // the edge half inset 4 on every side: padding 4, an 8 px
                 // gutter between the halves
                 let halves: Element<'static, Message> = match edge {
-                    panes::DropEdge::Leading => {
-                        Row::new().spacing(8).push(mark).push(fill()).into()
-                    }
-                    panes::DropEdge::Trailing => {
-                        Row::new().spacing(8).push(fill()).push(mark).into()
-                    }
-                    panes::DropEdge::Top => Column::new().spacing(8).push(mark).push(fill()).into(),
-                    panes::DropEdge::Bottom => {
-                        Column::new().spacing(8).push(fill()).push(mark).into()
-                    }
+                    panes::DropEdge::Leading => Row::new()
+                        .spacing(crate::ui::space().space_xxs)
+                        .push(mark)
+                        .push(fill())
+                        .into(),
+                    panes::DropEdge::Trailing => Row::new()
+                        .spacing(crate::ui::space().space_xxs)
+                        .push(fill())
+                        .push(mark)
+                        .into(),
+                    panes::DropEdge::Top => Column::new()
+                        .spacing(crate::ui::space().space_xxs)
+                        .push(mark)
+                        .push(fill())
+                        .into(),
+                    panes::DropEdge::Bottom => Column::new()
+                        .spacing(crate::ui::space().space_xxs)
+                        .push(fill())
+                        .push(mark)
+                        .into(),
                 };
-                Some(container(halves).padding(4).into())
+                Some(
+                    container(halves)
+                        .padding(crate::ui::space().space_xxxs)
+                        .into(),
+                )
             }
             _ if drag.pane == kind => Some(container(fill()).class(tint(0.06, false)).into()),
             _ => None,
@@ -2099,7 +2113,7 @@ impl ProjectWindow {
         Row::new()
             .align_y(cosmic::iced::Alignment::Center)
             .push(self.view_menu(recents))
-            .push(Space::new().width(Length::Fixed(8.0)))
+            .push(Space::new().width(crate::ui::space().space_xxs))
             .push(toolbar_button(
                 Symbol::SidebarLeft,
                 15.0,
@@ -2140,8 +2154,8 @@ impl ProjectWindow {
                 ))
                 .position(cosmic::widget::popover::Position::Point(
                     cosmic::iced::Point::new(
-                        version_menu::CARD_OFFSET.0,
-                        version_menu::CARD_OFFSET.1,
+                        version_menu::card_offset().0,
+                        version_menu::card_offset().1,
                     ),
                 ))
                 .on_close(Message::CloseCards);
@@ -2160,7 +2174,7 @@ impl ProjectWindow {
                 }
                 versions
             })
-            .push(Space::new().width(Length::Fixed(5.0)))
+            .push(Space::new().width(crate::ui::space().space_xxxs))
             .push(toolbar_button(
                 Symbol::Folder,
                 15.0,
@@ -2201,7 +2215,7 @@ impl ProjectWindow {
     fn view_activity(&self) -> Element<'_, Message> {
         let medium = crate::typography::font(cosmic::iced::font::Weight::Medium);
         let mut row = Row::new()
-            .spacing(8)
+            .spacing(crate::ui::space().space_xxs.min(8))
             .align_y(cosmic::iced::Alignment::Center)
             .push(ui::icon::icon(
                 Symbol::Cube,
@@ -2266,7 +2280,7 @@ impl ProjectWindow {
             );
         }
         // Spacer(minLength: 4) before the issue counts (:29)
-        row = row.push(Space::new().width(Length::Fixed(4.0)));
+        row = row.push(Space::new().width(crate::ui::space().space_xxxs));
 
         let issues = self.issues();
         for kind in [IssueKind::Error, IssueKind::Warning] {
@@ -2278,7 +2292,7 @@ impl ProjectWindow {
             // `.buttonStyle(.plain)` (:79): glyph + count, spacing 2
             let face = button::custom(
                 Row::new()
-                    .spacing(2)
+                    .spacing(ui::space().space_xxxs)
                     .align_y(cosmic::iced::Alignment::Center)
                     .push(match kind {
                         IssueKind::Error => {
@@ -2293,7 +2307,8 @@ impl ProjectWindow {
                         text(format!("{count}"))
                             .size(CAPSULE_TEXT)
                             .class(Tone::Primary.text(TITLEBAR)),
-                    ),
+                    )
+                    .push(Space::new().height(ui::HIT)),
             )
             .padding(0)
             .class(ui::button::hover_wash(false, Corner::Xs))
@@ -2308,9 +2323,11 @@ impl ProjectWindow {
             row = row.push(anchored);
         }
         container(row)
-            .padding([0, 10])
+            // a long name in a narrow header stays inside the capsule
+            .clip(true)
+            .padding([0, crate::ui::space().space_xxs.min(8)])
             .width(Length::Fixed(480.0))
-            .height(Length::Fixed(24.0))
+            .height(Length::Fixed(version_menu::header_button_height()))
             .align_y(cosmic::iced::alignment::Vertical::Center)
             .class(surface::fill(
                 Tone::Quaternary,
@@ -2328,13 +2345,13 @@ impl ProjectWindow {
         // (ActivityViewer.swift:104-124); the popover closes on an outside
         // click like upstream's
         let mut list = Column::new()
-            .spacing(8)
-            .padding(12)
+            .spacing(crate::ui::space().space_xxs)
+            .padding(crate::ui::space().space_xs)
             .width(Length::Fixed(360.0));
         for issue in issues.iter().filter(|i| i.kind == kind) {
             list = list.push(
                 Row::new()
-                    .spacing(6)
+                    .spacing(crate::ui::space().space_xxs)
                     .push(match kind {
                         IssueKind::Error => {
                             ui::icon::multicolor(Symbol::XmarkOctagonFillMulticolor, 13.0)
@@ -2679,8 +2696,10 @@ fn toolbar_button(
 ) -> Element<'static, Message> {
     let tone = ui::button::content_tone(Tone::Secondary, &on_press);
     let face = container(ui::icon::icon(symbol, glyph_height, tone, TITLEBAR))
-        .width(Length::Fixed(width))
-        .height(Length::Fixed(28.0))
+        .width(Length::Fixed(
+            width.max(version_menu::header_button_height()),
+        ))
+        .height(Length::Fixed(version_menu::header_button_height()))
         .align_x(cosmic::iced::alignment::Horizontal::Center)
         .align_y(cosmic::iced::alignment::Vertical::Center);
     ui::button::with_help(

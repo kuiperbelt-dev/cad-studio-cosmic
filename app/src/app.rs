@@ -2214,14 +2214,14 @@ impl CadStudio {
         let close = cosmic::widget::button::icon(
             cosmic::widget::icon::from_name("window-close-symbolic").size(16),
         )
-        .padding(8)
+        .padding(cosmic::theme::spacing().space_xxs.min(8))
         .class(cosmic::theme::Button::HeaderBar)
         .selected(focused)
         .on_press(Message::CloseWindow(id));
         let controls = container(close)
             .width(Length::Fill)
             .align_x(cosmic::iced::alignment::Horizontal::Right)
-            .padding([7, 7]);
+            .padding([crate::ui::space().space_xxs, crate::ui::space().space_xxs]);
         let draggable =
             cosmic::widget::mouse_area(container(body).width(Length::Fill).height(Length::Fill))
                 .on_drag(Message::DragWindow(id))
@@ -2289,7 +2289,7 @@ fn view_load_error(error: &str) -> Element<'_, Message> {
             }));
     container(
         Column::new()
-            .spacing(8)
+            .spacing(crate::ui::space().space_xxs)
             .push(glyph)
             .push(
                 text(fl!("impossibile-aprire-il-progetto"))
@@ -2303,7 +2303,7 @@ fn view_load_error(error: &str) -> Element<'_, Message> {
             )
             .align_x(cosmic::iced::alignment::Alignment::Center),
     )
-    .padding(20)
+    .padding(crate::ui::space().space_m)
     .width(Length::Fill)
     .height(Length::Fill)
     .align_x(cosmic::iced::alignment::Horizontal::Center)

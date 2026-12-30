@@ -3,6 +3,7 @@
 ## 1.4.3 (not released yet)
 
 - Restore and Send Now are buttons.
+- Buttons and spacing follow the density set in COSMIC.
 
 ## 1.4.2 (2026-12-27)
 
