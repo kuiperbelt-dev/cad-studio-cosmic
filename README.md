@@ -2,7 +2,7 @@
 
 # CAD Studio
 
-Need a bracket, a box or a replacement knob? Describe it, let an AI agent model it, drag a slider until it fits and print it. No CAD skills needed.
+Makes 3D-printable parts from a description. Your AI agent (Claude Code, Codex or Gemini CLI) models the part, and you adjust it with sliders and send it to your slicer.
 
 [Manual](docs/MANUAL.md) · [kuiperbelt.dev/cad-studio](https://kuiperbelt.dev/cad-studio/) · [What's new](CHANGELOG.md)
 
