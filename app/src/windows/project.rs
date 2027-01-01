@@ -716,6 +716,12 @@ impl ProjectWindow {
             || self.shown_issues.take().is_some()
     }
 
+    /// Stops the turn or build, and takes down what the agent was asking.
+    fn stop(&mut self) {
+        self.permissions.clear();
+        self.bridge.cancel();
+    }
+
     fn output_dir(&self) -> PathBuf {
         folder::output_dir(&self.root)
     }
@@ -1222,10 +1228,7 @@ impl ProjectWindow {
                 let _ = self.bridge.enqueue(suggestion.clone(), Vec::new());
                 self.set_activity(self.bridge.activity());
             }
-            chat_view::Message::Stop => {
-                self.permissions.clear();
-                self.bridge.cancel();
-            }
+            chat_view::Message::Stop => self.stop(),
             chat_view::Message::AnswerPermission(request_id, option_id) => {
                 self.permissions.take(request_id);
                 self.bridge
@@ -1567,7 +1570,7 @@ impl ProjectWindow {
                 .update(crate::schematic::Message::Fit)
                 .map(Message::Schematic),
             Command::Stop => {
-                self.bridge.cancel();
+                self.stop();
                 Task::none()
             }
             Command::Build => {

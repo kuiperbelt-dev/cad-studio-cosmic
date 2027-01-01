@@ -1363,7 +1363,7 @@ fn input_field<'a>(pane: &'a ChatPane, chat: &'a ChatState, busy: bool) -> Eleme
         // (ChatInputView.swift:62-73) attaches files when the
         // clipboard holds them and lets every other paste fall
         // through to the editor.
-        .key_binding(composer_key)
+        .key_binding(move |press| composer_key(press, busy))
         .size(BODY.size)
         .line_height(BODY.line_height())
         // each button sits a little in from its edge, the text a little
@@ -1602,11 +1602,11 @@ fn warn_style() -> cosmic::theme::Container<'static> {
 
 /// The composer's keys. The editor hands over every press in the window, so
 /// Return and Ctrl+V are its own only while it has the caret.
-fn composer_key(press: text_editor::KeyPress) -> Option<Binding<Message>> {
+fn composer_key(press: text_editor::KeyPress, busy: bool) -> Option<Binding<Message>> {
     let focused = matches!(press.status, text_editor::Status::Focused { .. });
     match &press.key {
-        // leaving the box is all this Escape does: a sequence is captured,
-        // so it does not also stop the agent
+        // while something runs, Escape is the window's: it stops the run
+        keyboard::Key::Named(keyboard::key::Named::Escape) if focused && busy => None,
         keyboard::Key::Named(keyboard::key::Named::Escape) if focused => {
             Some(Binding::Sequence(vec![Binding::Unfocus]))
         }
