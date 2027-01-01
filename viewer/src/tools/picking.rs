@@ -101,10 +101,10 @@ pub fn first_hit(
             // the section test runs on the WORLD point — the shader
             // discards on the fragment's posed position
             let hit = world.transform_point3(staged);
-            if let Some(plane) = section {
-                if hit[plane.axis.index()] > plane.pos {
-                    continue;
-                }
+            if let Some(plane) = section
+                && hit[plane.axis.index()] > plane.pos
+            {
+                continue;
             }
             best = Some((t, staged));
         }

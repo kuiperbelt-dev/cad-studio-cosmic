@@ -9,8 +9,10 @@ fn tmp_dir() -> PathBuf {
 
 #[test]
 fn json_uses_upstream_key_names() {
-    let mut s = Settings::default();
-    s.printer_model = Some("Bambu Lab P1S".into());
+    let mut s = Settings {
+        printer_model: Some("Bambu Lab P1S".into()),
+        ..Default::default()
+    };
     s.recent_projects.push("/tmp/p1".into());
     let json = serde_json::to_string(&s).unwrap();
     for key in [

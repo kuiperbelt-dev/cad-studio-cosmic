@@ -161,7 +161,7 @@ impl<'de> Deserialize<'de> for Manifest {
 
 impl Manifest {
     pub fn load(path: &Path) -> Result<Self, serde_json::Error> {
-        let text = std::fs::read_to_string(path).map_err(|e| serde_json::Error::io(e))?;
+        let text = std::fs::read_to_string(path).map_err(serde_json::Error::io)?;
         serde_json::from_str(&text)
     }
 }

@@ -1,8 +1,8 @@
 //! The application shell (upstream CADStudioApp.swift): one
 //! `cosmic::Application` over a welcome window and one window per open
 //! project, the recents store, the first-run and agent-missing sheets, the
-//! command set, and the platform integrations — startup orphan reap
-//! + SIGTERM child cleanup, the xdg-desktop-portal file/folder choosers,
+//! command set, and the platform integrations — startup orphan reap +
+//! SIGTERM child cleanup, the xdg-desktop-portal file/folder choosers,
 //! and reveal via DBus `FileManager1.ShowItems` with an `xdg-open`
 //! fallback.
 //!
@@ -54,10 +54,10 @@ use crate::windows::welcome::{self, Welcome};
 /// Which window a [`window::Id`] names.
 pub enum WindowKind {
     Welcome,
-    Project(ProjectWindow),
+    Project(Box<ProjectWindow>),
     /// The settings window (upstream's `Settings` scene, here a
     /// separate non-modal window, not a body-replacing sheet).
-    Settings(SettingsState),
+    Settings(Box<SettingsState>),
     /// The About window (upstream `orderFrontStandardAboutPanel`).
     About(Box<cosmic::widget::about::About>),
     /// The list of every key the app answers to.
@@ -601,7 +601,7 @@ impl Application for CadStudio {
             .closing
             .iter()
             .copied()
-            .filter(|id| !self.is_working(*id) && !(self.python.stopping && self.installing()))
+            .filter(|id| !(self.is_working(*id) || self.python.stopping && self.installing()))
             .collect();
         let mut closes = vec![task];
         for id in stopped {
@@ -985,12 +985,11 @@ impl CadStudio {
         }
         // the pane-drag listener hears every window's cursor; only this
         // window's events drive its drag
-        if let project::Message::PaneDragMoved(source, _)
-        | project::Message::PaneDragEnded(source) = msg
+        if let project::Message::PaneDragMoved(source, _) | project::Message::PaneDragEnded(source) =
+            msg
+            && source != id
         {
-            if source != id {
-                return Task::none();
-            }
+            return Task::none();
         }
         let Some(WindowKind::Project(project)) = self.windows.get_mut(&id) else {
             return Task::none();
@@ -1342,7 +1341,8 @@ impl CadStudio {
             cosmic::iced::Size::new(settings::WIDTH, state.height()),
             None,
         ));
-        self.windows.insert(id, WindowKind::Settings(state));
+        self.windows
+            .insert(id, WindowKind::Settings(Box::new(state)));
         // the window title follows the selected tab, as the header does
         let title = self.set_window_title(tab.title(), id);
         let locates = settings::ENGINES.map(|kind| self.locate_for_settings(kind, &settings));
@@ -1887,7 +1887,8 @@ impl CadStudio {
         // the desktop's close comes here as a request, so that it can be asked
         settings.exit_on_close_request = false;
         let (id, spawn) = window::open(settings);
-        self.windows.insert(id, WindowKind::Project(window));
+        self.windows
+            .insert(id, WindowKind::Project(Box::new(window)));
         // the window inherits the app-level python state (a check that
         // finished before the window opened — upstream's shared singleton)
         if let Some(WindowKind::Project(project)) = self.windows.get_mut(&id) {
@@ -3298,7 +3299,9 @@ mod shell_behavior {
     fn open_settings_window(f: &mut Fixture) -> window::Id {
         let id = window::Id::unique();
         let state = SettingsState::new(&f.app.settings.load());
-        f.app.windows.insert(id, WindowKind::Settings(state));
+        f.app
+            .windows
+            .insert(id, WindowKind::Settings(Box::new(state)));
         id
     }
 

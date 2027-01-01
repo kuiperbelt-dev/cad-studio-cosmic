@@ -319,10 +319,10 @@ fn parameter_row<'a>(
         .push(Space::new().width(crate::ui::space().space_xxs));
     // The previous value shows only while it differs from the parameter's
     // COMMITTED value (ParametersOverlay.swift:147).
-    if let (Some(previous), Some(committed)) = (previous, committed) {
-        if previous != committed {
-            head = head.push(previous_value(previous));
-        }
+    if let (Some(previous), Some(committed)) = (previous, committed)
+        && previous != committed
+    {
+        head = head.push(previous_value(previous));
     }
     head = head.push(numeric_field(name, state, draft, busy));
 

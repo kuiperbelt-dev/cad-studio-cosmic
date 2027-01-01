@@ -232,7 +232,7 @@ impl MenuAction for AppCommand {
     type Message = Message;
 
     fn message(&self) -> Message {
-        Message::App(AppRequest::Command(self.clone()))
+        Message::App(AppRequest::Command(*self))
     }
 }
 
@@ -1009,7 +1009,7 @@ impl ProjectWindow {
             // belt over the bridge's own busy refusal
             Viewer::ShowProjectSettings => {
                 self.show_settings();
-                return Task::none();
+                Task::none()
             }
             Viewer::RequestMotionStudy => {
                 if !self.is_busy() {
@@ -1100,10 +1100,10 @@ impl ProjectWindow {
     /// The mouse button came up while a handle is held: drop.
     fn pane_drag_ended(&mut self) {
         self.grip_held = None;
-        if let Some(drag) = self.pane_drag.take() {
-            if let Some(node) = panes::drop(&self.layout, &drag) {
-                self.apply_layout_persist(node);
-            }
+        if let Some(drag) = self.pane_drag.take()
+            && let Some(node) = panes::drop(&self.layout, &drag)
+        {
+            self.apply_layout_persist(node);
         }
     }
 
@@ -1275,7 +1275,7 @@ impl ProjectWindow {
                         .iter()
                         .map(|path| path.to_string_lossy().into_owned())
                         .collect(),
-                    ClipboardContent::Image(png) => crate::attachments::saved_image(&png)
+                    ClipboardContent::Image(png) => crate::attachments::saved_image(png)
                         .map(|path| vec![path.to_string_lossy().into_owned()])
                         .unwrap_or_default(),
                 };

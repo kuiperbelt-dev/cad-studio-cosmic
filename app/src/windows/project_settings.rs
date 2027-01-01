@@ -30,6 +30,8 @@ const COLOR_LABEL: f32 = 270.0;
 
 /// The sheet up over a project's window.
 #[derive(Debug, Clone)]
+// A window has at most one sheet, so the slicer question's size costs nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Sheet {
     Settings,
     /// Open in Slicer waits for a printer.

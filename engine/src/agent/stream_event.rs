@@ -241,6 +241,9 @@ fn parse_line_strict(line: &str) -> Result<StreamEvent, serde_json::Error> {
 /// [`StreamEvent::Unknown`].
 #[derive(Deserialize)]
 #[serde(untagged)]
+// Each line's value is turned into its event at once: a box would only add an
+// allocation for every streamed line.
+#[allow(clippy::large_enum_variant)]
 enum StreamEventRaw {
     Typed(TypedLineRaw),
     TypeOnly(TypeTag),

@@ -227,13 +227,15 @@ impl PartScene {
         // part at a stale pin.
         for part in &mut staged {
             for v in &mut part.vertices {
-                for a in 0..3 {
-                    v.pos[a] += pin[a];
+                for (at, shift) in v.pos.iter_mut().zip(pin) {
+                    *at += shift;
                 }
             }
-            for a in 0..3 {
-                part.aabb_min[a] += pin[a];
-                part.aabb_max[a] += pin[a];
+            for (at, shift) in part.aabb_min.iter_mut().zip(pin) {
+                *at += shift;
+            }
+            for (at, shift) in part.aabb_max.iter_mut().zip(pin) {
+                *at += shift;
             }
         }
         // an empty scene renders nothing; its box stays finite for the

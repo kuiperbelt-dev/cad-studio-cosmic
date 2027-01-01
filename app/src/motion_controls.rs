@@ -147,12 +147,9 @@ fn group_thousands(digits: &str) -> String {
         }
         grouped.push(digit);
     }
-    match fraction {
-        Some(fraction) => {
-            grouped.push('.');
-            grouped.push_str(fraction);
-        }
-        None => {}
+    if let Some(fraction) = fraction {
+        grouped.push('.');
+        grouped.push_str(fraction);
     }
     format!("{sign}{grouped}")
 }

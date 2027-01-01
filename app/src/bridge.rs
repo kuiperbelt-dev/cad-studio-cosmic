@@ -1199,6 +1199,8 @@ fn log_build(outcome: &BuildOutcome) {
 /// 1.0 s gap between a successful turn and the next queued send. The gap is
 /// a deadline, not a spawned sleep, so re-entering the phase (a cancel
 /// arriving mid-gap) restarts the wait where it left off.
+// A bridge holds one phase at a time, so the running variant's size costs nothing.
+#[allow(clippy::large_enum_variant)]
 enum Phase {
     Idle,
     Running {
@@ -2300,6 +2302,9 @@ mod tests {
 
     /// A failed turn's activity is set at the instant TurnFinished is sent.
     #[tokio::test(flavor = "multi_thread")]
+    // `block_on` keeps the test's future on its own thread, which holds the
+    // language for the whole test.
+    #[allow(clippy::await_holding_lock)]
     async fn a_failed_turn_sets_its_activity_before_turn_finished() {
         let _lang = crate::localize::pin_en();
         let root = std::env::temp_dir().join(format!("cad-settle-fail-{}", Uuid::new_v4()));
@@ -2549,6 +2554,9 @@ mod tests {
     /// (upstream's queue holds pre-copy urls — Project.swift:177-190 — and
     /// `sendNextQueued` runs the same copy-on-send path as a direct send).
     #[tokio::test(flavor = "multi_thread")]
+    // `block_on` keeps the test's future on its own thread, which holds the
+    // language for the whole test.
+    #[allow(clippy::await_holding_lock)]
     async fn queued_send_copies_when_it_starts_not_when_queued() {
         let _lang = crate::localize::pin_en();
         let root = std::env::temp_dir().join(format!("cad-bridge-qrefs-{}", Uuid::new_v4()));

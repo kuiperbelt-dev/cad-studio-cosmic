@@ -133,7 +133,7 @@ fn started_sids(events: &[EngineEvent]) -> Vec<Option<&str>> {
         .collect()
 }
 
-fn finished<'a>(events: &'a [EngineEvent]) -> &'a TurnOutcome {
+fn finished(events: &[EngineEvent]) -> &TurnOutcome {
     match events.last() {
         Some(EngineEvent::TurnFinished(outcome)) => outcome,
         other => panic!("last event is TurnFinished, got {other:?}"),

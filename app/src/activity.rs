@@ -19,8 +19,9 @@ use crate::fl;
 /// What the header shows the project is doing (upstream `Activity`,
 /// Project.swift:19-26), and the pipeline's sole busy flag: upstream's
 /// `isBusy` is `activity.isWorking`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Activity {
+    #[default]
     Idle,
     Working(String),
     Succeeded(String),
@@ -41,12 +42,6 @@ impl Activity {
                 text.clone()
             }
         }
-    }
-}
-
-impl Default for Activity {
-    fn default() -> Self {
-        Self::Idle
     }
 }
 

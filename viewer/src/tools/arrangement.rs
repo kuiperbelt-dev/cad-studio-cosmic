@@ -269,7 +269,7 @@ fn exploded_offsets(
     let mut anchor: Option<(&str, Box3)> = None;
     for name in &order {
         let v = bounds[name].volume();
-        if anchor.as_ref().map_or(true, |(_, b)| v > b.volume()) {
+        if anchor.as_ref().is_none_or(|(_, b)| v > b.volume()) {
             anchor = Some((name, bounds[name]));
         }
     }

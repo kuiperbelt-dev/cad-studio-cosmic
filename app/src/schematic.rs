@@ -100,7 +100,7 @@ pub const RELAY_RETRY_BUDGET: Duration = Duration::from_secs(2);
 /// The raster bucket a display scale maps to (raster scale ≥ display scale,
 /// so display always downsamples).
 pub fn bucket_index(scale: f64) -> i32 {
-    if !(scale > 0.0) {
+    if scale.is_nan() || scale <= 0.0 {
         return BUCKET_MIN;
     }
     (scale.log2().ceil() as i32).clamp(BUCKET_MIN, BUCKET_MAX)
@@ -557,6 +557,9 @@ struct CacheEntry {
     bytes: usize,
 }
 
+/// A cached page: its handle, raster size and natural size.
+type Cached = (Handle, (u32, u32), (f64, f64));
+
 /// LRU of raster handles under a byte budget. `get` refreshes recency and
 /// clones the handle (the iced texture id is shared, so no re-upload).
 ///
@@ -585,12 +588,7 @@ impl RasterCache {
     }
 
     /// The handle plus raster/natural sizes, for the display and fit math.
-    pub fn get(
-        &mut self,
-        page: usize,
-        revision: u64,
-        bucket: i32,
-    ) -> Option<(Handle, (u32, u32), (f64, f64))> {
+    pub fn get(&mut self, page: usize, revision: u64, bucket: i32) -> Option<Cached> {
         let key = (page, revision, bucket);
         if !self.entries.contains_key(&key) {
             return None;
@@ -795,10 +793,10 @@ impl SchematicPane {
     pub fn reload(&mut self, files: &[PathBuf], manifest: Option<&Manifest>) {
         let selected = self.tabs.current().map(|page| page.file.clone());
         self.tabs = PageTabs::from_parts(files, manifest);
-        if let Some(file) = selected {
-            if let Some(index) = files.iter().position(|f| *f == file) {
-                self.tabs.select(index);
-            }
+        if let Some(file) = selected
+            && let Some(index) = files.iter().position(|f| *f == file)
+        {
+            self.tabs.select(index);
         }
         self.set_revision(self.revision.wrapping_add(1));
     }
@@ -927,11 +925,11 @@ impl SchematicPane {
         let Some(target) = self.scheduler.target_bucket() else {
             return;
         };
-        if let Some(page) = self.tabs.current_index() {
-            if let Some((handle, raster, _natural)) = self.cache.get(page, self.revision, target) {
-                self.scheduler.mark_rendered(target);
-                self.displayed = Some(Displayed { handle, raster });
-            }
+        if let Some(page) = self.tabs.current_index()
+            && let Some((handle, raster, _natural)) = self.cache.get(page, self.revision, target)
+        {
+            self.scheduler.mark_rendered(target);
+            self.displayed = Some(Displayed { handle, raster });
         }
     }
 
@@ -1039,8 +1037,8 @@ impl SchematicPane {
     fn view_sheet(&self) -> Element<'_, Message> {
         let area = responsive(move |size: Size| self.sheet_element(size));
         mouse_area(area)
-            .on_scroll(|delta| Message::Wheel(delta))
-            .on_move(|point| Message::CursorMoved(point))
+            .on_scroll(Message::Wheel)
+            .on_move(Message::CursorMoved)
             .on_press(Message::Pressed)
             .on_release(Message::Released)
             .on_double_click(Message::DoubleClick)

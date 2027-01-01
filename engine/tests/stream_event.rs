@@ -18,11 +18,7 @@ fn corpus_02_decodes_line_by_line() {
     }
     assert_eq!(n, 19);
     // terminal line is a result with is_error false
-    let last = lines
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .last()
-        .unwrap();
+    let last = lines.lines().rfind(|l| !l.trim().is_empty()).unwrap();
     match parse_line(last).unwrap() {
         StreamEvent::Result(r) => {
             assert!(!r.is_error);

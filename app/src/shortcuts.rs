@@ -86,9 +86,12 @@ fn all_keys(command: Command) -> String {
         .join(" / ")
 }
 
+/// A command and the tooltip that names its key.
+pub type Hint = (Command, fn() -> String);
+
 /// Tooltips that name a project-window command's key, each paired with the
 /// command it names.
-pub const HINTS: &[(Command, fn() -> String)] = &[
+pub const HINTS: &[Hint] = &[
     (Command::Build, build),
     (Command::Stop, stop),
     (Command::ShowChat, show_chat),

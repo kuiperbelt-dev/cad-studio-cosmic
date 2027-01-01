@@ -38,8 +38,10 @@ fn mk_project(root_files: &[&str], output_files: &[&str]) -> PathBuf {
 
 #[test]
 fn argv_restricted_bash_allowlist_is_15_separate_entries() {
-    let mut s = engine::settings::Settings::default();
-    s.restricted_bash = true;
+    let s = engine::settings::Settings {
+        restricted_bash: true,
+        ..Default::default()
+    };
     let args = build_args(
         &fake_path(),
         "p",
@@ -92,9 +94,11 @@ fn argv_restricted_bash_allowlist_is_15_separate_entries() {
 
 #[test]
 fn argv_resume_fork_model_effort() {
-    let mut s = engine::settings::Settings::default();
-    s.claude_model = Some("opus".into());
-    s.claude_effort = Some("high".into());
+    let s = engine::settings::Settings {
+        claude_model: Some("opus".into()),
+        claude_effort: Some("high".into()),
+        ..Default::default()
+    };
     let args = build_args(
         &fake_path(),
         "p",

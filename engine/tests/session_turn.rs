@@ -94,7 +94,7 @@ fn started_sid(event: &EngineEvent) -> Option<&str> {
     }
 }
 
-fn finished<'a>(events: &'a [EngineEvent]) -> &'a TurnOutcome {
+fn finished(events: &[EngineEvent]) -> &TurnOutcome {
     match events.last() {
         Some(EngineEvent::TurnFinished(outcome)) => outcome,
         other => panic!("last event is TurnFinished, got {other:?}"),
@@ -339,7 +339,7 @@ async fn cancel_mid_stream() {
         }
     }
     assert_eq!(
-        started_sid(&before_cancel.last().unwrap()),
+        started_sid(before_cancel.last().unwrap()),
         Some("00000000-0000-0000-0000-00000000a002")
     );
 
@@ -558,8 +558,7 @@ fn last_argv_value(dump: &Path, flag: &str) -> String {
     let line = std::fs::read_to_string(dump)
         .unwrap()
         .lines()
-        .filter(|l| !l.trim().is_empty())
-        .last()
+        .rfind(|l| !l.trim().is_empty())
         .expect("one dump line")
         .to_string();
     let invocation: serde_json::Value = serde_json::from_str(&line).unwrap();

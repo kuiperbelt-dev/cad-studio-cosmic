@@ -142,86 +142,77 @@ fn parse_inline(source: &str, spans: &mut Vec<MdSpan>) {
                     start: range.start,
                     end: range.end,
                 }),
+                // Reference-style links never resolve inline-only: Apple's
+                // parser sees no definitions, so `[label][1]` (and the
+                // `[shortcut]` form) stays literal text (probe
+                // 2026-10-12). The definition itself emits as plain gap
+                // text. The pushed entry is a balanced sentinel for the
+                // matching End; its children are skipped by the
+                // already-consumed rule below.
                 pulldown_cmark::Tag::Link {
-                    link_type,
-                    dest_url,
+                    link_type:
+                        pulldown_cmark::LinkType::Reference
+                        | pulldown_cmark::LinkType::Collapsed
+                        | pulldown_cmark::LinkType::Shortcut,
                     ..
-                } => match link_type {
-                    // Reference-style links never resolve inline-only: Apple's
-                    // parser sees no definitions, so `[label][1]` (and the
-                    // `[shortcut]` form) stays literal text (probe
-                    // 2026-10-12). The definition itself emits as plain gap
-                    // text. The pushed entry is a balanced sentinel for the
-                    // matching End; its children are skipped by the
-                    // already-consumed rule below.
-                    pulldown_cmark::LinkType::Reference
-                    | pulldown_cmark::LinkType::Collapsed
-                    | pulldown_cmark::LinkType::Shortcut => {
-                        push_merged(
-                            spans,
-                            source[range.start..range.end].to_string(),
-                            MdStyle::Plain,
-                        );
-                        cursor = range.end;
-                        stack.push(Open {
-                            style: MdStyle::Plain,
-                            start: range.start,
-                            end: range.end,
-                        });
-                    }
-                    _ => stack.push(Open {
-                        style: MdStyle::Link {
-                            url: dest_url.into_string(),
-                        },
+                } => {
+                    push_merged(
+                        spans,
+                        source[range.start..range.end].to_string(),
+                        MdStyle::Plain,
+                    );
+                    cursor = range.end;
+                    stack.push(Open {
+                        style: MdStyle::Plain,
                         start: range.start,
                         end: range.end,
-                    }),
-                },
+                    });
+                }
+                pulldown_cmark::Tag::Link { dest_url, .. } => stack.push(Open {
+                    style: MdStyle::Link {
+                        url: dest_url.into_string(),
+                    },
+                    start: range.start,
+                    end: range.end,
+                }),
                 // Blocks (paragraphs, headings, lists, code blocks…) structure
                 // the parse but style nothing; their markers re-emerge as
                 // plain gap text below.
                 _ => {}
             },
-            pulldown_cmark::Event::End(tag_end) => {
-                match tag_end {
-                    pulldown_cmark::TagEnd::Strong
-                    | pulldown_cmark::TagEnd::Emphasis
-                    | pulldown_cmark::TagEnd::Strikethrough
-                    | pulldown_cmark::TagEnd::Link => {
-                        if let Some(open) = stack.pop() {
-                            // Skip the closing marker (and, for links, the
-                            // whole `](destination)` tail).
-                            cursor = cursor.max(open.end);
-                        }
-                    }
-                    _ => {}
+            pulldown_cmark::Event::End(
+                pulldown_cmark::TagEnd::Strong
+                | pulldown_cmark::TagEnd::Emphasis
+                | pulldown_cmark::TagEnd::Strikethrough
+                | pulldown_cmark::TagEnd::Link,
+            ) => {
+                if let Some(open) = stack.pop() {
+                    // Skip the closing marker (and, for links, the
+                    // whole `](destination)` tail).
+                    cursor = cursor.max(open.end);
                 }
             }
-            pulldown_cmark::Event::Text(text) => {
-                if range.start >= cursor {
-                    emit_gap(
-                        spans,
-                        source,
-                        cursor,
-                        range.start,
-                        marker_floor(&stack, cursor),
-                    );
-                    push_merged(spans, text.into_string(), current_style(&stack));
-                    cursor = range.end;
-                }
+            pulldown_cmark::Event::Text(text) if range.start >= cursor => {
+                emit_gap(
+                    spans,
+                    source,
+                    cursor,
+                    range.start,
+                    marker_floor(&stack, cursor),
+                );
+                push_merged(spans, text.into_string(), current_style(&stack));
+                cursor = range.end;
             }
-            pulldown_cmark::Event::Code(code) => {
-                if range.start >= cursor {
-                    emit_gap(
-                        spans,
-                        source,
-                        cursor,
-                        range.start,
-                        marker_floor(&stack, cursor),
-                    );
-                    push_merged(spans, code.into_string(), MdStyle::Code);
-                    cursor = range.end;
-                }
+            pulldown_cmark::Event::Code(code) if range.start >= cursor => {
+                emit_gap(
+                    spans,
+                    source,
+                    cursor,
+                    range.start,
+                    marker_floor(&stack, cursor),
+                );
+                push_merged(spans, code.into_string(), MdStyle::Code);
+                cursor = range.end;
             }
             // Soft/hard breaks, rules, raw HTML: leave the cursor alone so
             // the next gap re-emits the source bytes verbatim

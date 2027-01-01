@@ -41,7 +41,6 @@ const RECENTS_FILL: f32 = 1.4;
 const ACTION_FILL: f32 = 0.7;
 
 /// The new-project sheet (NewProjectSheet.swift).
-
 pub mod new_project {
     use super::*;
     use crate::printer_choice::{self, Outcome, PrinterChoice};
@@ -391,10 +390,7 @@ impl Welcome {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let parent = path
-            .parent()
-            .map(|p| abbreviate_tilde(p))
-            .unwrap_or_default();
+        let parent = path.parent().map(abbreviate_tilde).unwrap_or_default();
 
         // the schematic on white, fit into 40×30 with a 3 pt clip; no
         // schematic: the `cube` glyph at `.title2`, secondary
@@ -562,8 +558,10 @@ mod tests {
     /// awaiting-parent state (NewProjectSheet.swift:56-65's error path).
     #[test]
     fn create_failure_lands_in_the_alert() {
-        let mut sheet = new_project::NewProject::default();
-        sheet.name = "bracket".into();
+        let mut sheet = new_project::NewProject {
+            name: "bracket".into(),
+            ..Default::default()
+        };
         new_project::update(
             &mut sheet,
             &new_project::Message::Advance,

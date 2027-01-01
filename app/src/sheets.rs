@@ -1122,8 +1122,10 @@ mod tests {
     #[test]
     fn a_long_sheet_never_squeezes_its_action_buttons() {
         let window = crate::windows::welcome::WINDOW_HEIGHT;
-        let mut python = PythonSetup::default();
-        python.shows_log = true;
+        let mut python = PythonSetup {
+            shows_log: true,
+            ..Default::default()
+        };
         python.state.progress = 1.0;
         python.state.step = "installed".into();
         python.state.log = "package==1.0\n".repeat(80);

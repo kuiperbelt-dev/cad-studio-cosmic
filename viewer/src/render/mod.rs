@@ -748,7 +748,6 @@ impl MeshPipeline {
     /// Vertex uploads since pipeline creation (test visibility): counts
     /// vertex uploads only — the camera, cap, and per-part model uniforms
     /// legitimately write every frame and never count.
-
     #[cfg(test)]
     pub(crate) fn upload_count_for_tests(&self) -> u32 {
         self.upload_count

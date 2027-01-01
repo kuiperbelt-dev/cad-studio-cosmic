@@ -27,10 +27,10 @@ async fn children_start_with_default_interrupt_signals() {
     let mut proc = spawn_streaming(&argv, &dir, &env).unwrap();
     let mut mask = None;
     while let Some(line) = proc.lines.recv().await {
-        if let Line::Stdout(text) = line {
-            if let Some(hex) = text.strip_prefix("SigIgn:") {
-                mask = Some(u64::from_str_radix(hex.trim(), 16).unwrap());
-            }
+        if let Line::Stdout(text) = line
+            && let Some(hex) = text.strip_prefix("SigIgn:")
+        {
+            mask = Some(u64::from_str_radix(hex.trim(), 16).unwrap());
         }
     }
     let mask = mask.expect("the child printed its SigIgn line");

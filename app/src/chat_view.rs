@@ -363,6 +363,8 @@ pub struct QueueItem {
 /// (ChatView.swift:9-19). `root` is the project root the SENT rows'
 /// `references/…` attachment names resolve against (MessageView.swift:14-16)
 /// and the draft strip's originals resolve against as themselves.
+// Each argument is a separate borrow of the window's state.
+#[allow(clippy::too_many_arguments)]
 pub fn view_chat<'a>(
     pane: &'a ChatPane,
     chat: &'a ChatState,
@@ -530,7 +532,7 @@ fn attachment_thumbnail<'a>(path: &str, root: &Path, size: f32) -> Element<'a, M
     } else {
         file_type_tile(&resolved, &caption, size)
     };
-    let tile = ui::button::with_help(
+    ui::button::with_help(
         container(body)
             .width(Length::Fixed(size))
             .height(Length::Fixed(size))
@@ -544,8 +546,7 @@ fn attachment_thumbnail<'a>(path: &str, root: &Path, size: f32) -> Element<'a, M
             )),
         file_name,
         cosmic::widget::tooltip::Position::FollowCursor,
-    );
-    tile.into()
+    )
 }
 
 /// The Cosmic theme's mime icon for a file's extension (the per-type icon
@@ -753,10 +754,8 @@ fn system_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, M
             styled_text(fl!("dettagli"), CALLOUT, Tone::Primary).into(),
             Message::ToggleDetail(message.id),
         ));
-        if open {
-            if let Some(detail) = &message.detail {
-                stack = stack.push(code_block(detail, None));
-            }
+        if open && let Some(detail) = &message.detail {
+            stack = stack.push(code_block(detail, None));
         }
     }
     if let Some(action) = message.action {
@@ -887,18 +886,19 @@ fn tool_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, Mes
     let mut label = Column::new()
         .spacing(crate::ui::space().space_xxxs)
         .push(title);
-    if let Some(preview) = tool.preview.as_deref() {
-        if !preview.is_empty() && tool.state == ToolState::Running {
-            label = label.push(
-                container(
-                    styled_text(preview.to_string(), PREVIEW, Tone::Secondary)
-                        .font(cosmic::font::mono())
-                        .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(4))),
-                )
-                .padding([0.0, 0.0, 0.0, 22.0])
-                .width(Length::Fill),
-            );
-        }
+    if let Some(preview) = tool.preview.as_deref()
+        && !preview.is_empty()
+        && tool.state == ToolState::Running
+    {
+        label = label.push(
+            container(
+                styled_text(preview.to_string(), PREVIEW, Tone::Secondary)
+                    .font(cosmic::font::mono())
+                    .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(4))),
+            )
+            .padding([0.0, 0.0, 0.0, 22.0])
+            .width(Length::Fill),
+        );
     }
 
     let mut stack = Column::new().push(disclosure_label(
@@ -911,17 +911,17 @@ fn tool_row<'a>(pane: &'a ChatPane, message: &'a ChatMessage) -> Element<'a, Mes
             .spacing(crate::ui::space().space_xxs)
             .padding([f32::from(crate::ui::space().space_xxxs), 0.0, 0.0, 0.0]);
         body = body.push(code_block(&tool.input, Some(TOOL_INPUT_LINES)));
-        if let Some(output) = &tool.output {
-            if !output.is_empty() {
-                let full = pane.full_output.contains(&message.id);
-                body = body.push(code_block(&shown_output(output, full), None));
-                if output.chars().count() > OUTPUT_PREVIEW_LEN && !full {
-                    body = body.push(link_button(
-                        fl!("mostra-tutto"),
-                        CAPTION_LINK,
-                        Some(Message::ToggleFullOutput(message.id)),
-                    ));
-                }
+        if let Some(output) = &tool.output
+            && !output.is_empty()
+        {
+            let full = pane.full_output.contains(&message.id);
+            body = body.push(code_block(&shown_output(output, full), None));
+            if output.chars().count() > OUTPUT_PREVIEW_LEN && !full {
+                body = body.push(link_button(
+                    fl!("mostra-tutto"),
+                    CAPTION_LINK,
+                    Some(Message::ToggleFullOutput(message.id)),
+                ));
             }
         }
         stack = stack.push(body);
@@ -984,7 +984,6 @@ fn state_mark(state: ToolState) -> Element<'static, Message> {
         description.to_string(),
         cosmic::widget::tooltip::Position::FollowCursor,
     )
-    .into()
 }
 
 /// Upstream `icon` (ToolActivityRow.swift:74-83): the per-tool SF Symbol.

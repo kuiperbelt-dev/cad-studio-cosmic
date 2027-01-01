@@ -13,7 +13,7 @@ use engine::python::env::{
 /// The versions cell is process-global: every test that resets or asserts
 /// it — including the drivers, which set it on success — serializes here so
 /// the reset test can never race a concurrent check/install.
-static CELL_LOCK: Mutex<()> = Mutex::new(());
+static CELL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn venv() -> PathBuf {
     std::env::temp_dir().join(format!("cad-env-{}", uuid::Uuid::new_v4()))
@@ -152,7 +152,7 @@ async fn a_canceled_check_ends_its_program_and_removes_nothing() {
 
 #[tokio::test]
 async fn check_success_sets_shared_versions() {
-    let _cell = CELL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _cell = CELL_LOCK.lock().await;
     let dir = venv();
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     let bin = dir.join("bin/python");
@@ -177,7 +177,7 @@ async fn check_success_sets_shared_versions() {
 
 #[tokio::test]
 async fn check_failing_verification_reports_check_failed() {
-    let _cell = CELL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _cell = CELL_LOCK.lock().await;
     let dir = venv();
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     let bin = dir.join("bin/python");
@@ -214,7 +214,7 @@ async fn check_failing_verification_reports_check_failed() {
 
 #[tokio::test]
 async fn install_uv_path_reaches_verified_ready() {
-    let _cell = CELL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _cell = CELL_LOCK.lock().await;
     let dir = venv();
     let bin = dir.join("bin/python");
     let (spawn, seen) = scripted_spawn(

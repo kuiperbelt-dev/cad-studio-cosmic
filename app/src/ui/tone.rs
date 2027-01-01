@@ -231,7 +231,9 @@ macro_rules! row {
     };
 }
 
-const TEXT_STYLES: [[fn(&cosmic::Theme) -> Style; 3]; 11] = [
+type StyleFn = fn(&cosmic::Theme) -> Style;
+
+const TEXT_STYLES: [[StyleFn; 3]; 11] = [
     row!(0),
     row!(1),
     row!(2),

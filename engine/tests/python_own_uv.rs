@@ -15,11 +15,7 @@ use sha2::{Digest, Sha256};
 
 /// Installs write the process-global versions line, and write programs they
 /// then run; one at a time.
-static LOCK: Mutex<()> = Mutex::new(());
-
-fn lock() -> std::sync::MutexGuard<'static, ()> {
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
-}
+static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// What acts like uv: `venv --python 3.12 DIR` and `pip install`.
 const FAKE_UV: &str = r#"#!/bin/sh
@@ -173,7 +169,7 @@ fn assert_nothing_left(machine: &Machine) {
 
 #[tokio::test]
 async fn neither_uv_nor_python_fetches_uv_into_the_app_folder() {
-    let _lock = lock();
+    let _lock = LOCK.lock().await;
     let (url, hits) = serve(wheel(), Serve::All);
     let machine = Machine::new(url, sum(&wheel()));
     let events = drain(machine.install(&bare())).await;
@@ -199,7 +195,7 @@ async fn neither_uv_nor_python_fetches_uv_into_the_app_folder() {
 
 #[tokio::test]
 async fn a_wrong_sum_deletes_the_download() {
-    let _lock = lock();
+    let _lock = LOCK.lock().await;
     let (url, _) = serve(wheel(), Serve::All);
     let machine = Machine::new(url, sum(b"something else"));
     let events = drain(machine.install(&bare())).await;
@@ -210,7 +206,7 @@ async fn a_wrong_sum_deletes_the_download() {
 
 #[tokio::test]
 async fn a_lost_connection_leaves_nothing_and_the_next_try_works() {
-    let _lock = lock();
+    let _lock = LOCK.lock().await;
     let (url, _) = serve(wheel(), Serve::Cut);
     let mut machine = Machine::new(url, sum(&wheel()));
     let events = drain(machine.install(&bare())).await;
@@ -224,7 +220,7 @@ async fn a_lost_connection_leaves_nothing_and_the_next_try_works() {
 
 #[tokio::test]
 async fn a_uv_on_the_machine_is_used_and_nothing_is_fetched() {
-    let _lock = lock();
+    let _lock = LOCK.lock().await;
     let (url, hits) = serve(wheel(), Serve::All);
     let machine = Machine::new(url, sum(&wheel()));
     let probe: env::Probe =

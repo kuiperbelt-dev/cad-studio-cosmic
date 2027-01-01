@@ -78,6 +78,8 @@ fn render_frame(
 /// [`render_frame`] with the overlay and render mode: `grid` (when `Some`)
 /// is prepared and drawn after the parts, `options` picks e.g. wireframe.
 /// Poses are identity — the pose-carrying entry is [`render_frame_poses`].
+// The parts of one frame, as the renderer takes them.
+#[allow(clippy::too_many_arguments)]
 fn render_frame_opts(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -111,6 +113,8 @@ fn render_frame_opts(
 /// The harness core: [`render_frame_opts`] plus the per-part poses and
 /// appearance flags, the staged measure markers, and the compare ghost
 /// threaded into the `Frame` — every pose-path test renders through here.
+// The parts of one frame, as the renderer takes them.
+#[allow(clippy::too_many_arguments)]
 fn render_frame_with_poses(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -316,6 +320,8 @@ fn render_frame_poses(
 /// The appearance path's render entry — [`render_frame_poses`] plus the
 /// per-part motion appearance flags threaded into the `Frame`: default
 /// camera for the viewport, no overlay, solid mode.
+// The parts of one frame, as the renderer takes them.
+#[allow(clippy::too_many_arguments)]
 fn render_frame_appearances(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -534,12 +540,10 @@ fn two_parts_two_colors() {
                     top_red += 1;
                 }
             }
-        } else if max_row - row < span / 3 {
-            if near(d_blue) || near(d_red) {
-                bot_any += 1;
-                if near(d_blue) {
-                    bot_blue += 1;
-                }
+        } else if max_row - row < span / 3 && (near(d_blue) || near(d_red)) {
+            bot_any += 1;
+            if near(d_blue) {
+                bot_blue += 1;
             }
         }
     }

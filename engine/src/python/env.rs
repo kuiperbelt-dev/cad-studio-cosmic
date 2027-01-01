@@ -1017,18 +1017,11 @@ async fn run_step(
     }
 }
 
-/// Runs one command through the seam and returns `(exited 0, stdout)`,
-/// waiting for the child to be reaped. Stderr lines flow past but are not
-/// collected — upstream parses `output` only.
-async fn run_captured(spawn: &Spawn, argv: &[String], cwd: &Path) -> Option<(bool, String)> {
-    let (ok, stdout, _) = run_captured_all(spawn, argv, cwd, &Activity::default()).await?;
-    Some((ok, stdout))
-}
-
-/// [`run_captured`] keeping every line: the check's diagnostic collects
-/// stdout AND stderr — a python that cannot import build123d says so on
-/// stderr, and the setup sheet's Show Details exists to surface exactly
-/// that.
+/// Runs one command through the seam and returns `(exited 0, stdout,
+/// stderr)`, waiting for the child to be reaped. Every line is kept: the
+/// check's diagnostic collects stdout AND stderr — a python that cannot import
+/// build123d says so on stderr, and the setup sheet's Show Details exists to
+/// surface exactly that.
 async fn run_captured_all(
     spawn: &Spawn,
     argv: &[String],

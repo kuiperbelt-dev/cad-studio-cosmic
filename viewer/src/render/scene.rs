@@ -91,8 +91,11 @@ pub struct ModelScene {
     /// draw asked for, keyed by the [`ModelScene::grid`] it was derived
     /// from — a theme or overlay change rebuilds once, every other frame
     /// is a refcount bump.
-    themed_grid: Mutex<Option<(grid::Palette, Arc<GridMesh>, Arc<GridMesh>)>>,
+    themed_grid: Mutex<Option<ThemedGrid>>,
 }
+
+/// A palette, the overlay it was built from, and the overlay in its colors.
+type ThemedGrid = (grid::Palette, Arc<GridMesh>, Arc<GridMesh>);
 
 /// A [`ModelScene`] drawn under an app theme: the overlay takes
 /// `palette`'s line and bed colors. The app resolves the palette at view
@@ -142,10 +145,11 @@ impl ModelScene {
             return self.grid.clone();
         }
         let mut cache = self.themed_grid.lock().unwrap();
-        if let Some((p, base, themed)) = cache.as_ref() {
-            if *p == palette && Arc::ptr_eq(base, &self.grid) {
-                return themed.clone();
-            }
+        if let Some((p, base, themed)) = cache.as_ref()
+            && *p == palette
+            && Arc::ptr_eq(base, &self.grid)
+        {
+            return themed.clone();
         }
         let themed = Arc::new(grid::geometry_with(self.grid_aabb, self.bed, palette));
         *cache = Some((palette, self.grid.clone(), themed.clone()));

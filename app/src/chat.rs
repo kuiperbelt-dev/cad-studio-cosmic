@@ -167,11 +167,11 @@ impl ChatState {
     /// `failRunningTools` (ChatViewModel.swift:87-92), run at every turn end.
     pub fn fail_running_tools(&mut self) {
         for row in &mut self.messages {
-            if let Some(tool) = row.tool.as_mut() {
-                if tool.state == ToolState::Running {
-                    tool.state = ToolState::Failed;
-                    tool.preview = None;
-                }
+            if let Some(tool) = row.tool.as_mut()
+                && tool.state == ToolState::Running
+            {
+                tool.state = ToolState::Failed;
+                tool.preview = None;
             }
         }
     }

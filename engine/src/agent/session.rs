@@ -1219,13 +1219,11 @@ impl TurnDriver {
                         ContentBlock::Text { .. } => {}
                     }
                 }
-                InnerEvent::ContentStop { index } => {
-                    // only the open thinking block's stop closes the row
-                    // (upstream stopBlock's `index == thinkingIndex` guard)
-                    if self.state.thinking_index == Some(index) {
-                        self.state.thinking_index = None;
-                        let _ = self.events.send(EngineEvent::ThinkingFinished).await;
-                    }
+                // only the open thinking block's stop closes the row
+                // (upstream stopBlock's `index == thinkingIndex` guard)
+                InnerEvent::ContentStop { index } if self.state.thinking_index == Some(index) => {
+                    self.state.thinking_index = None;
+                    let _ = self.events.send(EngineEvent::ThinkingFinished).await;
                 }
                 InnerEvent::ContentDelta { index, delta } => match delta {
                     Delta::Text { text } => {

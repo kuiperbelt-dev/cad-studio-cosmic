@@ -101,12 +101,13 @@ fn percent_decode(text: &str) -> String {
     };
     let mut at = 0;
     while at < bytes.len() {
-        if bytes[at] == b'%' && at + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) = (digit(bytes[at + 1]), digit(bytes[at + 2])) {
-                out.push(hi << 4 | lo);
-                at += 3;
-                continue;
-            }
+        if bytes[at] == b'%'
+            && at + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (digit(bytes[at + 1]), digit(bytes[at + 2]))
+        {
+            out.push(hi << 4 | lo);
+            at += 3;
+            continue;
         }
         out.push(bytes[at]);
         at += 1;

@@ -86,7 +86,7 @@ fn started_sid(event: &EngineEvent) -> Option<&str> {
     }
 }
 
-fn finished<'a>(events: &'a [EngineEvent]) -> &'a TurnOutcome {
+fn finished(events: &[EngineEvent]) -> &TurnOutcome {
     match events.last() {
         Some(EngineEvent::TurnFinished(outcome)) => outcome,
         other => panic!("last event is TurnFinished, got {other:?}"),

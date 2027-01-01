@@ -603,7 +603,7 @@ impl ViewerPane {
         settings: SettingsStore,
     ) -> Self {
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let output_dir = folder::output_dir(&project_root);
+        let output_dir = folder::output_dir(project_root);
         let (events, receiver) = channel::<PaneEvent>();
         // The engine watcher delivers into its own channel; a bridge thread
         // folds it into the pane's single event channel so the relay below
@@ -1213,26 +1213,26 @@ impl ViewerPane {
     }
 
     fn toggle_playback(&mut self) {
-        if self.tools.animating {
-            if let Some(study) = self.study.as_ref() {
-                let duration = study.duration();
-                self.tools.player.toggle_playback(duration);
-                // the subscription re-mounts on resume; its first tick
-                // baselines instead of leaping across the gap
-                self.last_tick = None;
-            }
+        if self.tools.animating
+            && let Some(study) = self.study.as_ref()
+        {
+            let duration = study.duration();
+            self.tools.player.toggle_playback(duration);
+            // the subscription re-mounts on resume; its first tick
+            // baselines instead of leaping across the gap
+            self.last_tick = None;
         }
     }
 
     fn scrub(&mut self, time: f64) {
-        if self.tools.animating {
-            if let Some(study) = self.study.as_ref() {
-                let duration = study.duration();
-                self.tools.player.time = time.min(duration);
-                self.tools.player.is_playing = false;
-                self.posed_time = Some(self.tools.player.time);
-                self.apply_poses();
-            }
+        if self.tools.animating
+            && let Some(study) = self.study.as_ref()
+        {
+            let duration = study.duration();
+            self.tools.player.time = time.min(duration);
+            self.tools.player.is_playing = false;
+            self.posed_time = Some(self.tools.player.time);
+            self.apply_poses();
         }
     }
 
@@ -1353,10 +1353,10 @@ impl ViewerPane {
             parameters_view::Message::Draft(name, text) => {
                 // The thumb follows valid field text live (upstream's
                 // binding); the raw string stages until submit.
-                if let Ok(value) = text.parse::<f64>() {
-                    if let Some((_, state)) = self.slider_mut(&name) {
-                        state.value = value;
-                    }
+                if let Ok(value) = text.parse::<f64>()
+                    && let Some((_, state)) = self.slider_mut(&name)
+                {
+                    state.value = value;
                 }
                 self.parameter_drafts.insert(name, text);
             }
@@ -1416,12 +1416,11 @@ impl ViewerPane {
     /// then the release path's commit. A submit with NO draft commits the
     /// live value, like upstream's field bound to `$value`.
     fn submit_parameter(&mut self, name: &str) -> Option<(String, f64)> {
-        if let Some(draft) = self.parameter_drafts.remove(name) {
-            if let Some(value) = draft.parse::<f64>().ok().filter(|value| value.is_finite()) {
-                if let Some((_, state)) = self.slider_mut(name) {
-                    state.value = value;
-                }
-            }
+        if let Some(draft) = self.parameter_drafts.remove(name)
+            && let Some(value) = draft.parse::<f64>().ok().filter(|value| value.is_finite())
+            && let Some((_, state)) = self.slider_mut(name)
+        {
+            state.value = value;
         }
         self.commit_parameter(name)
     }
@@ -1433,7 +1432,7 @@ impl ViewerPane {
         // The shell's busy gate rides the overlay context; the bar's ask
         // button is the only consumer here (upstream disables just that
         // button on isBusy, ModelPane.swift:144).
-        let busy = overlay.as_ref().map_or(false, |ctx| ctx.busy);
+        let busy = overlay.as_ref().is_some_and(|ctx| ctx.busy);
         let content: Element<'_, Message> = if self.scene.scene.parts.is_empty() {
             // upstream's two ContentUnavailableViews (ModelPane.swift:
             // 101-112): a parse failure with nothing ever loaded names the
@@ -1556,7 +1555,7 @@ impl ViewerPane {
         let motion = self
             .tools
             .animating
-            .then(|| self.study.as_ref())
+            .then_some(self.study.as_ref())
             .flatten()
             .map(|study| view_motion_controls(&self.tools.player, study));
         if let Some(controls) = motion {
@@ -2158,8 +2157,8 @@ impl ViewerPane {
             .on_release(Message::Released)
             .on_right_release(Message::Released)
             .on_middle_release(Message::Released)
-            .on_move(|point| Message::Moved(point))
-            .on_scroll(|delta| Message::Scrolled(delta))
+            .on_move(Message::Moved)
+            .on_scroll(Message::Scrolled)
             .interaction(if self.input.is_pressed() {
                 cosmic::iced::mouse::Interaction::Grabbing
             } else {
