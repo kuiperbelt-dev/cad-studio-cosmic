@@ -26,6 +26,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use ::time::OffsetDateTime;
+use cosmic::iced::clipboard::dnd::DndAction;
 use cosmic::iced::futures::StreamExt;
 use cosmic::iced::futures::stream::BoxStream;
 use cosmic::iced::keyboard::key::Physical;
@@ -1912,6 +1913,9 @@ impl ProjectWindow {
                         Message::Chat(chat_view::Message::AttachContent(content))
                     },
                 )
+                // Only ever a copy: a program told "move" may remove its original.
+                .action(DndAction::Copy)
+                .preferred_action(DndAction::Copy)
                 .into(),
                 PaneKind::Model3D => {
                     // the compare wiring's shell half: the overlay's previous

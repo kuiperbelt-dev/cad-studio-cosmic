@@ -1,5 +1,9 @@
 # CAD Studio changelog
 
+## 1.4.4 (not released yet)
+
+- A file dropped on the chat is only ever copied, so the program it comes from keeps its own.
+
 ## 1.4.3 (2026-12-30)
 
 - Restore and Send Now are buttons.

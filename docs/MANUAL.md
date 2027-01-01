@@ -151,7 +151,7 @@ Say what the part is for and give the sizes that matter:
 The agent writes or changes `model.py`, runs it, and the model and drawing appear. For parts that move, ask for
 an animation.
 
-To attach reference images or files, click the paperclip, drop them on the chat, or press Ctrl+V with files or
+To attach reference images or files, click the paperclip, drop them on the chat from a file manager, or press Ctrl+V with files or
 an image on the clipboard. Sketches, photos, PDFs, STEP, STL and 3MF files are useful. A message with only
 attachments asks for a model based on them.
 
