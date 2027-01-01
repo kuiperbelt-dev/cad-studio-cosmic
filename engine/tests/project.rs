@@ -205,7 +205,7 @@ fn prepare_restores_scaffolding_without_clobbering_metadata() {
 
 #[test]
 fn unreadable_files_are_moved_aside_not_written_over() {
-    use engine::project::store::{keep_unreadable_files, save_chat};
+    use engine::project::store::{keep_unreadable_files, load_chat, save_chat};
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     assert_eq!(keep_unreadable_files(root).0, None, "nothing there yet");
@@ -224,6 +224,16 @@ fn unreadable_files_are_moved_aside_not_written_over() {
         let aside = std::fs::read_to_string(root.join(".cadstudio").join(kept)).unwrap();
         assert_eq!(aside, text);
         assert_eq!(keep_unreadable_files(root).0, None, "a good chat stays");
+        // an empty file, as a network drive can return: the copy stands in
+        let chat: Vec<ChatMessage> = serde_json::from_str(
+            r#"[{"id":"9f0b9b7f-ef74-4d31-a7c1-cafcea5fc7d7","role":"user","text":"hello","date":"2027-01-01T17:07:48Z"}]"#,
+        )
+        .unwrap();
+        save_chat(root, &chat).unwrap();
+        std::fs::write(root.join(".cadstudio/chat.json"), "").unwrap();
+        assert_eq!(keep_unreadable_files(root).0, None);
+        assert_eq!(load_chat(root).unwrap(), chat);
+        std::fs::remove_file(root.join(".cadstudio/chat.copy.json")).unwrap();
     }
 }
 

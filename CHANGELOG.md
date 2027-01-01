@@ -4,6 +4,8 @@
 
 - Escape stops the agent or a build also while you are typing in the message box. Your text stays.
 - A file dropped on the chat is only ever copied, so the program it comes from keeps its own.
+- The chat no longer starts over when a network drive, such as a mounted Google Drive, returns an empty file. CAD Studio keeps a second copy and reads that.
+- The unsent message is saved less often while you type, which makes far fewer uploads on such a drive.
 
 ## 1.4.3 (2026-12-30)
 

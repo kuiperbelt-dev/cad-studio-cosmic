@@ -58,6 +58,7 @@ script changed.
   .cadstudio/
     project.json            project metadata
     chat.json               the transcript
+    *.copy.json             second copies of both, read when one is damaged
     logs/                   one log per agent turn
     versions/<n>/           model.py, output/, chat.json, version.json
 ```

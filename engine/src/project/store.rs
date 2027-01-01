@@ -225,6 +225,16 @@ impl ProjectStoreError {
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::Io(e) if e.kind() == std::io::ErrorKind::NotFound)
     }
+
+    /// The file was read and holds nothing this app reads; bytes that are not
+    /// text are damage too.
+    fn is_damage(&self) -> bool {
+        match self {
+            Self::Json(_) => true,
+            Self::Io(e) => e.kind() == std::io::ErrorKind::InvalidData,
+            _ => false,
+        }
+    }
 }
 
 pub fn save_metadata(
@@ -232,13 +242,11 @@ pub fn save_metadata(
     metadata: &ProjectMetadata,
 ) -> Result<(), ProjectStoreError> {
     let json = serde_json::to_string_pretty(metadata)?;
-    atomic_write(&folder::metadata_path(project_root), json.as_bytes())?;
-    Ok(())
+    write_twice(&folder::metadata_path(project_root), &json)
 }
 
 pub fn load_metadata(project_root: &Path) -> Result<ProjectMetadata, ProjectStoreError> {
-    let json = std::fs::read_to_string(folder::metadata_path(project_root))?;
-    Ok(serde_json::from_str(&json)?)
+    read_either(&folder::metadata_path(project_root))
 }
 
 /// The project's metadata as it is on disk now, or a fresh document when
@@ -276,25 +284,54 @@ pub fn update_metadata(
 
 pub fn save_chat(project_root: &Path, messages: &[ChatMessage]) -> Result<(), ProjectStoreError> {
     let json = serde_json::to_string_pretty(messages)?;
-    atomic_write(&folder::chat_path(project_root), json.as_bytes())?;
-    Ok(())
+    write_twice(&folder::chat_path(project_root), &json)
 }
 
 pub fn load_chat(project_root: &Path) -> Result<Vec<ChatMessage>, ProjectStoreError> {
-    let json = std::fs::read_to_string(folder::chat_path(project_root))?;
+    read_either(&folder::chat_path(project_root))
+}
+
+/// The second copy of a file [`write_twice`] wrote.
+fn copy_path(path: &Path) -> PathBuf {
+    path.with_extension("copy.json")
+}
+
+/// Write `json` to the copy of `path`, then to `path`. A folder on a network
+/// drive can hand back an empty file after a save that reported no error; the
+/// two are never written at the same time, so one of them is whole.
+fn write_twice(path: &Path, json: &str) -> Result<(), ProjectStoreError> {
+    let copied = atomic_write(&copy_path(path), json.as_bytes());
+    atomic_write(path, json.as_bytes())?;
+    // an old copy must not stand in for a newer file
+    if copied.is_err() {
+        let _ = std::fs::remove_file(copy_path(path));
+    }
+    Ok(())
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, ProjectStoreError> {
+    let json = std::fs::read_to_string(path)?;
     Ok(serde_json::from_str(&json)?)
 }
 
+/// Read `path`, or its copy when `path` is missing or damaged. A file that
+/// cannot be read just now is an error: it may be newer than its copy.
+fn read_either<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, ProjectStoreError> {
+    match read_json(path) {
+        Err(error) if error.is_not_found() || error.is_damage() => {
+            read_json(&copy_path(path)).map_err(|_| error)
+        }
+        read => read,
+    }
+}
+
 /// A chat.json or project.json that is there but holds nothing this app
-/// reads is moved aside before anything writes over it. Returns where each
-/// went: the chat, the project file. A file that cannot be read at all stays.
+/// reads, and whose copy does not either, is moved aside before anything
+/// writes over it. Returns where each went: the chat, the project file. A
+/// file that cannot be read at all stays.
 pub fn keep_unreadable_files(project_root: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
     let damaged = |error: Option<ProjectStoreError>, path: PathBuf| match error {
-        Some(ProjectStoreError::Json(_)) => move_aside(&path),
-        // bytes that are not text are damage too
-        Some(ProjectStoreError::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData => {
-            move_aside(&path)
-        }
+        Some(error) if error.is_damage() => move_aside(&path),
         _ => None,
     };
     let metadata = damaged(
@@ -371,7 +408,9 @@ pub fn prepare(project_root: &Path) -> Result<(), ProjectStoreError> {
             _ => {}
         }
     }
-    if !folder::metadata_path(project_root).exists() {
+    if !folder::metadata_path(project_root).exists()
+        && !copy_path(&folder::metadata_path(project_root)).exists()
+    {
         save_metadata(project_root, &ProjectMetadata::new(APP_VERSION))?;
     }
     Ok(())

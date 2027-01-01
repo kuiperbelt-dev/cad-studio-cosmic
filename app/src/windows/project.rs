@@ -490,7 +490,7 @@ fn drawing_pages(output_dir: &Path) -> Vec<PathBuf> {
 }
 
 /// How often an unsent message is written while it is being typed.
-const DRAFT_PAUSE: Duration = Duration::from_millis(500);
+const DRAFT_PAUSE: Duration = Duration::from_secs(5);
 
 /// The export set (upstream `exportPackage`, Project.swift:437-441):
 /// `model.py` first, then every non-dot entry of `output/`, each filtered
