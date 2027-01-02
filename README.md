@@ -68,9 +68,9 @@ CAD Studio doesn't collect anything, and has no account or server of its own. Yo
 | `~/.config/cad-studio/settings.json` | Settings |
 | `~/.local/share/cad-studio/` | The Python environment |
 | `~/.cache/cad-studio/` | Cached drawings |
-| `~/.config/cosmic/net.brownhouse.CadStudio/` | Recent projects and the window's layout |
+| `~/.config/cosmic/dev.kuiperbelt.CadStudio/` | Recent projects and the window's layout |
 
-The Flatpak keeps all but the projects under `~/.var/app/net.brownhouse.CadStudio/`.
+The Flatpak keeps its settings, Python environment and cache under `~/.var/app/dev.kuiperbelt.CadStudio/`.
 
 ## Build it yourself
 

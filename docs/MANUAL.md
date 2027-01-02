@@ -134,6 +134,9 @@ goes. The name cannot start with a period or contain `/` or `:`.
 | `references/` | Copies of the files you attached |
 | `.cadstudio/` | Chat, versions and the agent's raw logs |
 
+`.cadstudio/` also has a second copy of the chat and of the project file. CAD Studio reads the copy when a file is
+empty or damaged, as a network drive such as a mounted Google Drive can leave it.
+
 `.cadstudio/` holds your conversation. Leave it out if you share the folder and want the chat kept private. The
 folder layout is the one the macOS cad-studio uses.
 
@@ -162,7 +165,8 @@ The chat shows the agent's text and each step it takes. Open a step to see its i
 You can keep typing. Messages sent during a turn are queued and go out together as one when the turn ends.
 Remove a queued message with its cross.
 
-To stop, click the stop button, or press Escape or Ctrl+period. Your part is left as it was before the message.
+To stop, click the stop button, or press Escape or Ctrl+period. Escape also stops while you are typing in the
+message box, and your text stays. Your part is left as it was before the message.
 If CAD Studio dies mid-message, the next open puts the part back, unless `model.py` or the versions have
 changed since. Scripts and output files that were replaced are in `.cadstudio/replaced/`: the newest 50
 scripts and the newest five copies of the output files.
@@ -397,7 +401,7 @@ Open with Ctrl+comma.
 | Agent | Claude Code | Claude Code, Codex or Other. Open projects continue with the new one. |
 | Program location | Automatic | The agent's executable, if the app does not find it |
 | Model | the agent's default | A model name the agent accepts |
-| Effort | Agent default | Low, medium or high. Lower answers sooner. Claude Code and Codex. |
+| Thinking effort | Agent default | Low, medium or high. Lower answers sooner. Claude Code and Codex. |
 | Limit what the AI can run | off | Claude Code only. See [above](#what-the-agent-can-do-on-your-computer). |
 
 For **Other** the tab has the preset, the command (for **Custom command**) and **Check**.
@@ -508,26 +512,26 @@ that the program is installed.
 ### "The download failed"
 
 The first start on a computer without `uv` or Python 3.10 to 3.13 downloads `uv`. Check your network
-connection, then click **Install** again.
+connection, then press **Try Again**.
 
-### "Neither uv nor Python 3.10–3.13 was found"
+### "The modeling tools need Python 3.10 to 3.13, and none was found"
 
 This appears only on processors other than x86_64 and aarch64. Install `uv`, or a Python in that range, then
-use **Settings > Advanced > Reinstall…**. On Debian and Ubuntu the `venv` module is in the `python3-venv`
+press **Try Again**. On Debian and Ubuntu the `venv` module is in the `python3-venv`
 package.
 
-### "The Python environment has build123d X, which CAD Studio can't use yet. Install it again to get a version that works."
+### "The modeling tools are too new for CAD Studio. Install them again."
 
 Click **Install** on the setup sheet. It deletes the environment and installs a new one with an older
 build123d. Until then you cannot build models or send messages. If you closed the sheet, use
 **Settings > Advanced > Reinstall…**. Your projects are not changed.
 
-### The build123d installation fails, or "build123d or matplotlib can't be imported"
+### "The installation didn’t finish", or "The modeling tools are damaged"
 
 Open **Show Details** for the installer's message. Check your network connection and free disk space, then use
 **Settings > Advanced > Reinstall…**.
 
-### "model.py failed to build"
+### "The part could not be built."
 
 Open **Details** in the chat, then **Ask the agent to fix it**. You can also restore an earlier version.
 

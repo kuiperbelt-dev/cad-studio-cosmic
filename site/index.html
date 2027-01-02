@@ -55,16 +55,17 @@ footer{margin-top:3rem;color:var(--muted);font-size:.95rem}
 <ul>
 <li>A COSMIC desktop session on Linux.</li>
 <li>A Rust toolchain, to build, and <a href="https://github.com/casey/just"><code>just</code></a>, to install.</li>
-<li>An agent, installed and signed in, for example Claude Code (<code>claude</code>) or Codex (<code>codex login</code>). What you type and attach goes to its service. Claude Code runs commands on your computer without asking. The Restricted Bash setting limits which commands.</li>
-<li><code>uv</code> is recommended. The app uses it to create its build123d environment. Without it, the app falls back to a Python 3.10 to 3.13 interpreter with <code>venv</code>.</li>
+<li>An agent, installed and signed in, for example Claude Code (<code>claude</code>) or Codex (<code>codex login</code>). What you type and attach goes to its service. Claude Code runs commands on your computer without asking. The Limit what the AI can run setting limits which commands.</li>
+<li>About 1.1 GB of disk space for the Python environment. The app offers to set it up on the first start, and uses <code>uv</code> or a Python 3.10 to 3.13 if you have one.</li>
 <li><code>/usr/bin/zip</code>, for the ZIP export.</li>
 </ul>
 
 <h2>Install</h2>
 <p>Pick one. Release packages are on the <a href="https://github.com/kuiperbelt-dev/cad-studio-cosmic/releases">Releases page</a>.</p>
 <ul>
-<li><strong>Debian, Ubuntu, Pop!_OS, Linux Mint.</strong> Download the <code>.deb</code> and run <code>sudo apt install ./cad-studio-cosmic_&lt;version&gt;_amd64.deb</code>. One package, built on Ubuntu 24.04, covers all of them.</li>
-<li><strong>Any other distribution.</strong> Download <code>CAD_Studio-&lt;version&gt;-x86_64.AppImage</code>, <code>chmod +x</code> it and run it. It needs the system's Vulkan and Wayland/X11 libraries.</li>
+<li><strong>Pop!_OS, Ubuntu 24.04 or newer.</strong> Download the <code>.deb</code> and run <code>sudo apt install ./cad-studio-cosmic_&lt;version&gt;_amd64.deb</code>, or add the package source shown in the <a href="https://github.com/kuiperbelt-dev/cad-studio-cosmic#install">README</a>.</li>
+<li><strong>Fedora 44 and 45.</strong> Install the <code>.rpm</code>.</li>
+<li><strong>Any other distribution.</strong> Take the Flatpak, the tarball or <code>CAD_Studio-&lt;version&gt;-x86_64.AppImage</code>. The AppImage needs the system's Vulkan and Wayland/X11 libraries.</li>
 <li><strong>From source.</strong></li>
 </ul>
 <pre><code>git clone https://github.com/kuiperbelt-dev/cad-studio-cosmic
@@ -75,9 +76,9 @@ just uninstall    # remove exactly what install laid down</code></pre>
 
 <h2>First run</h2>
 <ol>
-<li>A setup sheet asks for your printer type and model.</li>
+<li>A setup sheet asks for your printer type, default printer and units.</li>
 <li>Pick another agent than Claude Code in Settings &gt; Agent.</li>
-<li>If the build123d environment is missing, the Python sheet installs it. This takes a minute or two the first time.</li>
+<li>If the Python environment is missing, CAD Studio offers to install it. It downloads about 340 MB.</li>
 <li>The welcome window offers Create New Project and Open Existing Project.</li>
 </ol>
 <img src="images/welcome.png" alt="The welcome window" width="780" height="460" loading="lazy">

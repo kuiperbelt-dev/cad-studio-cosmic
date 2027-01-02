@@ -17,7 +17,7 @@
       <li>Keep a version history and compare versions</li>
       <li>Export the files or open the print plate in your slicer</li>
     </ul>
-    <p>You need an agent and your own account with its maker. What you type and attach is sent to that service. With Claude Code, the agent runs commands on your computer without asking; a setting limits which commands. The first start downloads about 200 MB of Python packages.</p>
+    <p>You need an agent and your own account with its maker. What you type and attach is sent to that service. With Claude Code, the agent runs commands on your computer without asking; a setting limits which commands. The first start downloads about 340 MB of Python packages.</p>
     <p>Based on cad-studio 1.2.0 by Filippo Finke.</p>
   </description>
   <developer id="net.brownhouse">
