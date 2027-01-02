@@ -56,7 +56,17 @@
   <content_rating type="oars-1.1"/>
   <launchable type="desktop-id">dev.kuiperbelt.CadStudio.desktop</launchable>
   <releases>
-    <release version="@CARGO_PKG_VERSION@" date="2026-12-30">
+    <release version="@CARGO_PKG_VERSION@" date="2027-01-01">
+      <description>
+        <ul>
+          <li>Escape stops the agent or a build also while you are typing in the message box. Your text stays</li>
+          <li>A file dropped on the chat is only ever copied, so the program it comes from keeps its own</li>
+          <li>The chat no longer starts over when a network drive, such as a mounted Google Drive, returns an empty file. CAD Studio keeps a second copy and reads that</li>
+          <li>The unsent message is saved less often while you type, which makes far fewer uploads on such a drive</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.4.3" date="2026-12-30">
       <description>
         <ul>
           <li>Restore and Send Now are buttons</li>

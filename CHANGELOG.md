@@ -1,6 +1,6 @@
 # CAD Studio changelog
 
-## 1.4.4 (not released yet)
+## 1.4.4 (2027-01-01)
 
 - Escape stops the agent or a build also while you are typing in the message box. Your text stays.
 - A file dropped on the chat is only ever copied, so the program it comes from keeps its own.
